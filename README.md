@@ -41,7 +41,7 @@ npx skills add openprose/prose -g -y
 | "is there a better way to do this" | Researched suggestions; you pick |
 | "what does my X do" | The workflow's steps as a picture and a table |
 
-Learned workflows are saved as `do-<name>` skills in `~/.claude/skills/`.
+Learned workflows are saved as `do-<name>` skills next to the `learn` skill, in the same skills folder.
 
 ## Limits
 

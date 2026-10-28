@@ -1,13 +1,13 @@
 # Workflow package
 
-The workflow is written in OpenProse's format. Read `~/.claude/skills/open-prose/contract-markdown.md` § Functions and `prosescript.md` § Calls, Sessions, Errors before writing the first package of a session.
+The workflow is written in OpenProse's format. Read `<skills>/open-prose/contract-markdown.md` § Functions and `prosescript.md` § Calls, Sessions, Errors before writing the first package of a session.
 
 Runs follow the file directly and skip OpenProse's runtime (about 125 KB of rules for agent teams), unless the Execution block has `parallel` or `session`.
 
 ## Layout
 
 ```
-~/.claude/skills/do-<workflow>/
+<skills>/do-<workflow>/
 ├── SKILL.md                 # how the person asks for it; runs the contract
 ├── do-<workflow>.prose.md   # kind: function: inputs, outputs, step order
 └── steps/                   # browser step files (.js) and code steps (.ts)
@@ -15,7 +15,7 @@ Runs follow the file directly and skip OpenProse's runtime (about 125 KB of rule
 
 Run state goes to `~/.claude/workflow-runs/do-<workflow>/`: the browser profile, step results in `out/`, `steps.log` (one line per step run, written by `run-step.mjs`), and the OpenProse root when a run needs the full runtime.
 
-Every run opens and closes its browser session with `node ~/.claude/skills/learn/scripts/browser.mjs do-<workflow> start <start-url>` and `… stop`: it attaches to the person's Chrome, or opens the workflow's own signed-in window.
+Every run opens and closes its browser session with `node <skills>/learn/scripts/browser.mjs do-<workflow> start <start-url>` and `… stop`: it attaches to the person's Chrome, or opens the workflow's own signed-in window.
 
 ## The contract
 
@@ -64,13 +64,13 @@ return report
 
 ### Strategies
 
-- run `node ~/.claude/skills/learn/scripts/browser.mjs do-daily-report start https://ads.example.com/` and return its output
+- run `node <skills>/learn/scripts/browser.mjs do-daily-report start https://ads.example.com/` and return its output
 
 ## close-browser
 
 ### Strategies
 
-- run `node ~/.claude/skills/learn/scripts/browser.mjs do-daily-report stop`
+- run `node <skills>/learn/scripts/browser.mjs do-daily-report stop`
 
 ## fetch-metrics
 
@@ -88,7 +88,7 @@ return report
 
 ### Strategies
 
-- run `node ~/.claude/skills/learn/scripts/run-step.mjs do-daily-report ~/.claude/skills/do-daily-report/steps/fetch-metrics.js '{"date":"<date>"}'` and return its output unchanged
+- run `node <skills>/learn/scripts/run-step.mjs do-daily-report <skills>/do-daily-report/steps/fetch-metrics.js '{"date":"<date>"}'` and return its output unchanged
 - when the command exits non-zero, run `steps/fetch-metrics.click.js` the same way and tell the person the page changed
 
 ## explain-drops
@@ -121,13 +121,13 @@ name: do-daily-report
 description: "Use for \"daily report\", \"campaign report for <day>\". Builds the daily campaign report."
 ---
 
-Run the workflow here, in this conversation, from `~/.claude/skills/do-daily-report/do-daily-report.prose.md`: follow its
+Run the workflow here, in this conversation, from `<skills>/do-daily-report/do-daily-report.prose.md`: follow its
 Execution block in order. For each `call`, do what that `## <step>` helper's Strategies say and bind the
 result to the `let` name; when a step exits non-zero, follow its fallback Strategy; return the `### Returns`.
 Ask the person for any input they didn't give that has no default.
-Only when the Execution block has `parallel` or `session`: read `~/.claude/skills/open-prose/SKILL.md` and
+Only when the Execution block has `parallel` or `session`: read `<skills>/open-prose/SKILL.md` and
 `prose run` the file instead, with the OpenProse root `~/.claude/workflow-runs/do-daily-report/`.
-Afterwards, follow `~/.claude/skills/learn/references/retro.md` § After a run.
+Afterwards, follow `<skills>/learn/references/retro.md` § After a run.
 
 <mermaid graph of the steps>
 ```

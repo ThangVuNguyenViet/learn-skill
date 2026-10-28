@@ -36,7 +36,7 @@ Method credit: the record → identify → extract → generate → verify seque
 One function per file: `async (page, inputs) => result`, returned as plain JSON. Run with:
 
 ```bash
-node ~/.claude/skills/learn/scripts/run-step.mjs <session> <step.js> '<inputs-json>'
+node <skills>/learn/scripts/run-step.mjs <session> <step.js> '<inputs-json>'
 ```
 
 Rung 1 makes the request from inside the page so the person's login rides along and no credential leaves the browser:

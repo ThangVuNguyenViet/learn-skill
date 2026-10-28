@@ -7,11 +7,11 @@
 Once per computer. Run every command yourself; the person only does the steps marked for them.
 
 1. `node --version` prints 20 or later. If not, ask the person to install Node from nodejs.org and walk them through it.
-2. If `~/.claude/skills/open-prose/SKILL.md` is missing, `npx -y skills add openprose/prose -g -y`. Then `npx -y playwright@1.64.1 cli install-browser chrome`.
+2. If `<skills>/open-prose/SKILL.md` is missing, `npx -y skills add openprose/prose -g -y`. Then `npx -y playwright@1.64.1 cli install-browser chrome`.
 3. The person adds **Playwright Extension** to their main Chrome profile from https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm. Walk them through it; you cannot install it for them. Check: `~/Library/Application Support/Google/Chrome/Default/Extensions/mmlmfjhmonkocbjadbfplnigmagldckm` exists.
 4. The extension shows a connection token. Ask the person to paste it, then save it with `mkdir -p ~/.claude/workflow-runs; umask 077; printf '%s' '<token>' > ~/.claude/workflow-runs/.extension-token` and repeat it nowhere. `browser.mjs` loads it as `PLAYWRIGHT_MCP_EXTENSION_TOKEN`; without it, attaching hangs on the extension's connect page.
 
-Attach with `node ~/.claude/skills/learn/scripts/browser.mjs learn-<workflow> start <start-url>`; it falls back to Playwright's own window, signed in once through a saved profile, when the extension is missing.
+Attach with `node <skills>/learn/scripts/browser.mjs learn-<workflow> start <start-url>`; it falls back to Playwright's own window, signed in once through a saved profile, when the extension is missing.
 
 **The Playwright tab group.** Attached, Playwright sees only the tabs in its own Chrome tab group. Links opened from a tab in the group (including ⌘-click) open inside it and are recorded. A tab opened with ⌘T or from a bookmark lands outside: the person drags it into the *Playwright* group, and recording picks it up from the page it is on (what happened in it before the drag is not recorded). Tell the person: "Work in the tabs inside the *Playwright* group. If you open a new tab, drag it into the group first." You can also open a tab there with `pw tab-new <url>`.
 

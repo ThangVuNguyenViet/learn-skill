@@ -5,7 +5,9 @@ description: "Use for \"watch me do this\", \"learn this task\", \"do X and reme
 
 # Learn
 
-Teach-once for browser tasks. The person shows Claude a task, or Claude does it, while it is recorded; the recording becomes a workflow skill at `~/.claude/skills/do-<workflow>/` that the person later runs by asking in plain words.
+Teach-once for browser tasks. The person shows Claude a task, or Claude does it, while it is recorded; the recording becomes a workflow skill at `<skills>/do-<workflow>/` that the person later runs by asking in plain words.
+
+`<skills>` in these files is the folder that holds this skill: the parent of the base directory you were given when it loaded (`~/.claude/skills`, `~/.agents/skills`, or wherever it was installed). Learned workflows go there too. Write it out in full in every file you generate.
 
 The person is non-technical and works only in this app. Speak in their words: steps, pages, "instantly", "I'll ask you first". Technical words (API, request, trace, token, script, model names) stay in files.
 
@@ -29,7 +31,7 @@ Pick by what the person asked; `/learn <branch>` names one directly.
 
 1. **Set up once.** Follow [references/recording.md](references/recording.md) § Setup. Done when `npx playwright cli --version` prints 1.64 or later and Chrome is attached.
 2. **Record.** Follow the mode's section of [references/recording.md](references/recording.md). Done when the trace folder holds a `.network` file and you have the step list.
-3. **Summarise the evidence.** `node ~/.claude/skills/learn/scripts/trace-summary.mjs <traces-dir>` is the only way trace content reaches you: it drops noise and redacts secrets. Work from its output alone.
+3. **Summarise the evidence.** `node <skills>/learn/scripts/trace-summary.mjs <traces-dir>` is the only way trace content reaches you: it drops noise and redacts secrets. Work from its output alone.
 4. **Compile each step.** Follow [references/compiling.md](references/compiling.md). Done when every step has a rung, a check, and a click fallback.
 5. **Look for better ways.** Follow [references/improve.md](references/improve.md). Done when you hold up to three researched proposals, or one line saying the recording is already the best shape.
 6. **Retro before saving.** Follow [references/retro.md](references/retro.md) § Before saving, with the proposals as its last section. Done when the person has approved the step table and said yes or no to each proposal.
