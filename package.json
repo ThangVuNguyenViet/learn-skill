@@ -1,0 +1,13 @@
+{
+  "name": "learn-skill",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Dual-profile browser-to-API workflow compiler for Pi and Claude Code",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,30 +1,93 @@
 #!/usr/bin/env node
-// Start or stop the browser session a workflow runs in.
-// Usage: node browser.mjs <workflow> start [start-url] | stop
-// start attaches to the person's Chrome through the Playwright Extension, else opens the workflow's own signed-in window.
+// Start, stop, or capture domain session state for a workflow's Playwright CLI session.
+// Usage: node browser.mjs <workflow> start [start-url] | stop | save-session <origin> [--profile=personal|client-zero-storage]
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, existsSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 
-const [workflow, action, url] = process.argv.slice(2);
-if (!workflow || !['start', 'stop'].includes(action)) { console.error('usage: node browser.mjs <workflow> start [start-url] | stop'); process.exit(2); }
-const runDir = join(homedir(), '.claude', 'workflow-runs', workflow);
+const { values, positionals } = parseArgs({
+  options: {
+    profile: { type: 'string', default: 'personal' },
+  },
+  allowPositionals: true,
+});
+
+const [workflow, action, target] = positionals;
+if (!workflow || !['start', 'stop', 'save-session'].includes(action)) {
+  console.error('usage: node browser.mjs <workflow> start [start-url] | stop | save-session <origin> [--profile=personal|client-zero-storage]');
+  process.exit(2);
+}
+
+if (action === 'save-session' && values.profile === 'client-zero-storage') {
+  console.error(JSON.stringify({
+    ok: false,
+    status: 'PROFILE_FORBIDDEN',
+    code: 'PROFILE_FORBIDDEN',
+    message: 'Session capture is forbidden under client-zero-storage profile',
+  }));
+  process.exit(2);
+}
+
+const learnHome = process.env.LEARN_SKILL_HOME || join(process.env.HOME || homedir(), '.learn-skill');
+const runDir = join(learnHome, 'runs', workflow);
+mkdirSync(learnHome, { recursive: true, mode: 0o700 });
 mkdirSync(runDir, { recursive: true });
-const tokenFile = join(homedir(), '.claude', 'workflow-runs', '.extension-token');
-if (existsSync(tokenFile)) process.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN = readFileSync(tokenFile, 'utf8').trim();
-const pw = (...args) => execFileSync('npx', ['-y', 'playwright@1.64.1', 'cli', `-s=${workflow}`, ...args], { encoding: 'utf8', cwd: runDir, stdio: ['ignore', 'pipe', 'pipe'] });
+
+const tokenFile = join(learnHome, '.extension-token');
+const legacyTokenFile = join(process.env.HOME || homedir(), '.claude', 'workflow-runs', '.extension-token');
+if (existsSync(tokenFile)) {
+  process.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN = readFileSync(tokenFile, 'utf8').trim();
+} else if (existsSync(legacyTokenFile)) {
+  process.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN = readFileSync(legacyTokenFile, 'utf8').trim();
+}
+
+const pw = (...args) =>
+  execFileSync('npx', ['-y', 'playwright@1.64.1', 'cli', `-s=${workflow}`, ...args], {
+    encoding: 'utf8',
+    cwd: runDir,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
 
 if (action === 'stop') {
   try { pw('detach'); } catch {}
   try { pw('close'); } catch {}
   process.exit(0);
 }
+
+if (action === 'save-session') {
+  if (!target) {
+    console.error('usage: node browser.mjs <workflow> save-session <origin>');
+    process.exit(2);
+  }
+  const tmpState = join(runDir, '.tmp-storage-state.json');
+  try {
+    pw('state-save', tmpState);
+    const storageState = JSON.parse(readFileSync(tmpState, 'utf8'));
+    const { writeVault } = await import('./session-vault.mjs');
+    const { path } = writeVault(target, {
+      origin: new URL(target).origin,
+      storageState,
+      lastVerifiedAt: new Date().toISOString(),
+    }, { profile: values.profile, learnSkillHome: learnHome });
+    chmodSync(path, 0o600);
+    console.log(JSON.stringify({ ok: true, origin: new URL(target).origin, vaultPath: path }));
+  } finally {
+    if (existsSync(tmpState)) rmSync(tmpState, { force: true });
+  }
+  process.exit(0);
+}
+
 try {
-  execFileSync('npx', ['-y', 'playwright@1.64.1', 'cli', `-s=${workflow}`, 'attach', '--extension=chrome'], { cwd: runDir, stdio: 'ignore', timeout: 60000 });
-  if (url) pw('goto', url);
+  execFileSync('npx', ['-y', 'playwright@1.64.1', 'cli', `-s=${workflow}`, 'attach', '--extension=chrome'], {
+    cwd: runDir,
+    stdio: 'ignore',
+    timeout: 60000,
+  });
+  if (target) pw('goto', target);
   console.log('attached');
 } catch {
-  pw('open', '--headed', '--persistent', '--profile', join(runDir, 'profile'), ...(url ? [url] : []));
+  pw('open', '--headed', '--persistent', '--profile', join(runDir, 'profile'), ...(target ? [target] : []));
   console.log('own-window');
 }

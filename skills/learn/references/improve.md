@@ -6,7 +6,7 @@ Recording shows how the person does the task today. Before saving, step back and
 
 - **The goal behind the steps.** Name it in one sentence ("find which campaigns lost money yesterday"). Every proposal serves that goal, not the recorded clicks.
 - **A standard practice.** Research how practitioners do this kind of task now: the method, the metric, the check a professional would add. Use the `research` skill (or web search) and keep 2–3 sources the person could open.
-- **A ready-made skill or connector.** Search with `find-skills` (`npx skills find <task words>`) and the app's connectors. A candidate qualifies only when its source is reputable and it covers the step better than the recording does; give installs and source.
+- **A ready-made catalog op, skill, or connector.** In `personal` mode, check `npx -y api-anything search <task words>`, `npx skills find <task words>`, and the app's official connectors. A candidate qualifies only when its source is reputable and it covers the step better than the recording does; give installs and source.
 - **A step that can go.** Copying data between two sites the app can reach directly, checking something a rule can check, waiting for a page that has a direct link.
 
 ## Propose

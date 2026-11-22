@@ -1,22 +1,22 @@
 # Compose
 
-A composed workflow C reuses workflows A and B. OpenProse cannot `call` into another file, so C is one file whose inline step helpers run A's and B's step files where they already live.
+A composed workflow `do-c` reuses existing workflows `do-a` and `do-b` by calling their `scripts/step-*.mjs` files directly in place from `do-c/SKILL.md`.
 
-## Building C
+## Building `do-c`
 
-1. Read A's and B's `.prose.md`. Their Parameters and Returns are the joins: C's Execution passes A's outputs into B's inputs.
-2. Copy A's and B's step helpers into C as inline `## a-<step>` / `## b-<step>` sections. Their commands keep pointing at `<skills>/do-a/steps/...`; the step files are shared, never copied.
-3. Add C's own steps, then run the retro and verification as for a new workflow. The graph groups A's and B's steps in one labelled box each.
+1. Read `do-a/SKILL.md` and `do-b/SKILL.md`. Their Parameters and Returns define the joins: `do-c` passes `do-a`'s outputs into `do-b`'s inputs.
+2. Reference `do-a`'s and `do-b`'s `scripts/step-*.mjs` paths directly in `do-c/SKILL.md` (shared in place, never copied).
+3. Add `do-c`'s own steps, draw the Mermaid graph grouping `do-a` and `do-b` in labelled subgraphs, and run the retro and verification as for a new workflow.
 
-## Keeping C current
+## Keeping `do-c` current
 
-Before recompiling any workflow, find what builds on it:
+Before recompiling any workflow, find every workflow that builds on it:
 
 ```bash
-grep -l "skills/do-<workflow>/steps/" <skills>/do-*/do-*.prose.md | grep -v "/do-<workflow>/"
+grep -l "do-<workflow>/scripts/" ~/.agents/skills/do-*/SKILL.md | grep -v "/do-<workflow>/"
 ```
 
-After the recompile, regenerate each match's copied helpers from the new contract and rerun its verification. Tell the person which other workflows were updated.
+After recompiling, update each dependent workflow's `SKILL.md` to match the new step contract, rerun its verification, and tell the person which workflows were updated.
 
 ## Suggesting a compose
 

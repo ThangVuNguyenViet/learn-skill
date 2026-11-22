@@ -1,65 +1,53 @@
 # Compiling steps
 
-For each recorded step, find the requests it caused in the trace summary (same tab, between this action and the next), then move it down the **ladder** to the cheapest rung that passes the step's check.
+For each recorded step, match the requests it caused using `diff-samples.mjs` (across two sample runs) and `trace-summary.mjs`, then move it to the cheapest rung allowed by the active profile that passes the step's check.
 
-## The ladder
+## The ladder (`personal` profile)
 
 | Rung | When it fits | What you write |
 |---|---|---|
-| 1. In-page request | The step's effect is a first-party request whose inputs you can explain (typed values, earlier results, values the page shows). | A browser step file that calls `fetch` inside the page (below). |
-| 2. Plain code | The step is a decision or transform with a rule you can state: filter, compare, format, total. | A `.ts` file run with `npx -y tsx`. |
-| 3. Judgment | Classify, summarise, or extract from free text: no rule you can state. | An inline helper whose Strategies say what to judge; the model running the workflow does it. |
-| 4. Click | Anything below fails: signed or encrypted requests, per-form tokens you cannot read from the page, captchas, file pickers. | A browser step file using `page` locators, taken from the recorded actions. |
+| 0a. Catalog delegation | Public read matched in `api-anything` at intake or compile time. | `npx -y api-anything call <site> <op> ...` |
+| 0b. Tier 0 bare HTTP | Authenticated or custom HTTP step whose inputs, headers, and CSRF source are known. | `scripts/step-<id>.mjs` exporting `{ tier: 0, origin, auth?, csrf?, request(inputs), parse?, check? }` |
+| 1. In-page request | Tier 0 hits TLS/bot checks (`403`), or the request relies on live page state. | `scripts/step-<id>.browser.mjs` calling `fetch` inside `page.evaluate` |
+| 2. Plain code | Deterministic decision or transform: filter, compare, format, total. | `scripts/step-<id>.mjs` exporting `tier = 2` and `async function run(inputs)` |
+| 3. Judgment | Classify, summarise, or extract from free text with no deterministic rule. | Inline prompt instructions in `SKILL.md` |
+| 4. Click fallback | Signed/encrypted requests, captchas, file pickers, or when Rung 1 fails. | `scripts/step-<id>.click.mjs` using `page` locators |
 
-Every step keeps a rung-4 click version as its fallback, except rung-2 and rung-3 steps, which never touch the page.
+Every Rung 0b step keeps a Rung 1 (`.browser.mjs`) and/or Rung 4 (`.click.mjs`) fallback.
 
-## Where each step runs
+## Restricted ladder (`client-zero-storage` profile)
 
-By default every step runs inline, in the person's own conversation, on the model they chose: its cached context is reused on every step, while another agent starts from an empty cache and re-reads everything it needs. Give a step its own `session` only when one of these holds, and write the reason as a comment beside it:
+Rung 0a (`api-anything`) and Rung 0b (Tier 0 bare HTTP + session vault) are **disabled** and rejected by `run-step.mjs` and `validate-zero-storage.mjs`.
 
-| Case | Session |
-|---|---|
-| Steps in a `parallel` block | One per branch, no `model:`. |
-| A step reads a large input (an export, a long page) and returns a short result | `model: haiku`. Inline, the large input would be re-read from cache by every later step. |
-| A rung-3 step failed its check on the person's model during verification | `model:` the next larger model; verify again. |
+Compile steps only to pure browser-context ES modules (`step-<id>.mjs` exporting `async function run(ctx)`) using Rung 1 in-tab `fetch` or Rung 4 DOM actions (plus Rung 2/3 transforms):
+- Use only standard DOM/`fetch` APIs and injected non-secret store values from `ctx`.
+- Declare `pauseGate` (`"login"`, `"otp"`, `"authorize"`, or `null`) and `driftFallback` (`{ endpoint: "connections/guide/stuck", enabled: true }`) in the workflow spec.
+- Return only official App Key / Secret / OAuth callback fields (`appId`, `appSecret`, `oauthCode`); never read or export `document.cookie`, `chrome.cookies`, or storage auth tokens.
 
-The retro lists every step that runs outside the conversation and why; the person can ask to keep it inline.
+## Tier 0 bare HTTP & session recovery (`personal` only)
 
-## Finding the request behind a step
+`http-step.mjs` and `session-vault.mjs` execute Rung 0b steps against `~/.learn-skill/sessions/<origin-slug>.json` (`0700` dir, `0600` file):
 
-Work from the summary, never the raw trace. A step's request is usually the first non-GET, or the GET whose response holds the data the page then showed. Record the step at least twice with different inputs when you can: the parts of the URL and body that change are the inputs.
+- **Dynamic headers & CSRF:** Configure `auth` (`localStorage` or `cookie`) and `csrf` (`cookie`, `localStorage`, or lightweight HTML pre-flight `meta`/`input` extraction) on the step object.
+- **401 / login redirect:** If `refreshRecipe` exists in the vault or step, `http-step.mjs` executes it once, updates the vault (`0600`), and retries once. If refresh is absent or fails, `run-step.mjs` exits non-zero with structured `AUTH_REQUIRED` JSON: guide the person to sign in via Chrome, run `browser.mjs <workflow> save-session <origin>`, and retry.
+- **403 / bot-block:** `run-step.mjs` automatically falls back to Rung 1 (`.browser.mjs`) and then Rung 4 (`.click.mjs`), logging `fallback: true` in `~/.learn-skill/runs/<workflow>/steps.log`.
 
-Method credit: the record → identify → extract → generate → verify sequence comes from agent-browser's derive-client skill; here it runs on Playwright traces, inside the page.
+## Finding parameters with 2-sample diffing
 
-## Browser step files
-
-One function per file: `async (page, inputs) => result`, returned as plain JSON. Run with:
+Work from `diff-samples.mjs` and `trace-summary.mjs`, never raw traces:
 
 ```bash
-node <skills>/learn/scripts/run-step.mjs <session> <step.js> '<inputs-json>'
+node ~/.agents/skills/learn/scripts/diff-samples.mjs <trace-dir-1> <trace-dir-2>
 ```
 
-Rung 1 makes the request from inside the page so the person's login rides along and no credential leaves the browser:
+`diff-samples.mjs` aligns requests across both runs and reports exact changing URL path segments, query parameters, and JSON/form body fields as `candidates[].slots` with all secrets redacted.
 
-```js
-async (page, inputs) => page.evaluate(async ({ query }) => {
-  const r = await fetch('/api/search?q=' + encodeURIComponent(query), { headers: { accept: 'application/json' } });
-  if (!r.ok) throw new Error('search ' + r.status);
-  return (await r.json()).items.map(({ id, name, price }) => ({ id, name, price }));
-}, inputs)
+## Running steps & checks
+
+Run compiled steps with:
+
+```bash
+node ~/.agents/skills/learn/scripts/run-step.mjs do-<workflow> ~/.agents/skills/do-<workflow>/scripts/step-<id>.mjs '<inputs-json>' [--profile=personal|client-zero-storage]
 ```
 
-- Start every browser step with `page.goto` to the page the request came from, so a relative `fetch` hits the right site.
-- Read per-form tokens from the page (`document.querySelector('input[name=csrf]').value`) at run time; never copy one from the trace.
-- When the request needs a key the summary redacted, first look for the site's own documented API on the same site (an "API" link in the page footer is a common sign) that needs no key; otherwise read the key from the page at run time.
-- When the data arrives as an HTML page (the summary shows `[html, N chars]`), rung 1 fetches that page inside the browser and reads it with `DOMParser`, using selectors checked on the live page. Prefer stable hooks (`data-*` attributes, `js-*` classes, embedded JSON) over layout classes.
-- A click that only reads can still write: a tab or filter that POSTs a preference changes the person's account. Never replay those; reach the same view with a GET (the page's own URL with its query).
-- Check that the person is signed in (the page's title or a heading only signed-in pages have) and throw "not signed in to <site>" so the workflow can ask them to sign in.
-- In click versions, after a click that reloads a list (a filter, a search), wait until the list changes; waiting for the network to go quiet returns the old list.
-- Return only the fields later steps use.
-
-## Each step's check
-
-A click version that cannot cover an input (a date range its menu lacks) throws, saying so in plain words, rather than return a different result.
-
-Put the check inside the step file as a `throw`: what must be true of its result for the run to continue (non-empty list, record id present, total matches the page). `run-step.mjs` exits non-zero and logs the failure; the workflow then runs that step's `.click.js` fallback and tells the person the page changed.
+Put each step's validation inside `check(data, inputs)` (or throw inside the browser step) so `run-step.mjs` exits non-zero and triggers fallback when the page or response drifts.
