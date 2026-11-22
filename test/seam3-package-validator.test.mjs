@@ -286,3 +286,141 @@ export async function run(ctx) { return readFileSync('/tmp/x'); }
     rmSync(tmpHome, { recursive: true, force: true });
   }
 });
+
+import { validateZeroStorageBundle, validateZeroStorageSource } from '../skills/learn/scripts/validate-zero-storage.mjs';
+
+test('Seam 3.3: validateZeroStorageBundle and validateZeroStorageSource reject dynamic node imports, bracket/property storage access, and string tier=0', () => {
+  const tmpHome = mkdtempSync(join(tmpdir(), 'learn-v2-seam3-3-'));
+  try {
+    const badCases = [
+      {
+        name: 'dynamic-import-node-fs',
+        code: `export async function run(ctx) { const fs = await import('node:fs'); return fs.readFileSync('/etc/passwd'); }\n`,
+      },
+      {
+        name: 'dynamic-import-fs-promises',
+        code: `export async function run(ctx) { const fs = await import("fs/promises"); return fs; }\n`,
+      },
+      {
+        name: 'localStorage-bracket',
+        code: `export async function run(ctx) { return { tok: localStorage['auth_token'] }; }\n`,
+      },
+      {
+        name: 'sessionStorage-prop',
+        code: `export async function run(ctx) { return { tok: sessionStorage.auth_token }; }\n`,
+      },
+      {
+        name: 'string-tier-0',
+        code: `export const tier = '0';\nexport async function run(ctx) { return {}; }\n`,
+      },
+    ];
+
+    for (const bad of badCases) {
+      const srcReport = validateZeroStorageSource(bad.code, 'step-bad.mjs');
+      assert.equal(srcReport.ok, false, `Expected validateZeroStorageSource to reject ${bad.name}`);
+      assert.ok(srcReport.violations.length > 0);
+
+      const badDir = join(tmpHome, 'bad-' + bad.name);
+      mkdirSync(badDir, { recursive: true });
+      writeFileSync(join(badDir, 'workflow.json'), JSON.stringify({
+        name: 'bad',
+        profile: 'client-zero-storage',
+        outputs: ['appId'],
+        driftFallback: { endpoint: 'connections/guide/stuck', enabled: true },
+        steps: [{ id: 'bad', file: 'step-bad.mjs', rung: 1, title: 'Bad step' }],
+      }));
+      writeFileSync(join(badDir, 'step-bad.mjs'), bad.code);
+
+      const bundleReport = validateZeroStorageBundle(badDir);
+      assert.equal(bundleReport.ok, false, `Expected validateZeroStorageBundle to reject ${bad.name}`);
+      assert.ok(bundleReport.violations.length > 0);
+    }
+  } finally {
+    rmSync(tmpHome, { recursive: true, force: true });
+  }
+});
+
+test('Seam 3.4: package-workflow validates --profile, emits browser.mjs start/stop and AUTH_REQUIRED recovery, and generates .prose.md when hasParallel is true', async () => {
+  const tmpHome = mkdtempSync(join(tmpdir(), 'learn-v2-seam3-4-'));
+  try {
+    // 1. Invalid --profile typo is rejected
+    const typoSpecPath = join(tmpHome, 'typo-spec.json');
+    writeFileSync(typoSpecPath, JSON.stringify({
+      name: 'typo-test',
+      steps: [{ id: 's1', title: 'Step 1', rung: 1, code: 'export async function run() { return {}; }' }],
+    }));
+    let typoExit = 0;
+    let typoOut = '';
+    try {
+      await execFileAsync('node', [
+        'skills/learn/scripts/package-workflow.mjs',
+        '--spec',
+        typoSpecPath,
+        '--profile=client_zero_storage',
+      ], { env: { ...process.env, HOME: tmpHome }, encoding: 'utf8' });
+    } catch (err) {
+      typoExit = err.code;
+      typoOut = err.stdout;
+    }
+    assert.notEqual(typoExit, 0);
+    assert.match(typoOut, /Invalid profile/i);
+
+    // 2. Workflow with Rung 1 step + Rung 0b step emits browser.mjs start/stop and AUTH_REQUIRED recovery
+    const mixedSpecPath = join(tmpHome, 'mixed-spec.json');
+    writeFileSync(mixedSpecPath, JSON.stringify({
+      name: 'mixed-flow',
+      title: 'Mixed Flow',
+      origin: 'https://portal.example.com',
+      steps: [
+        {
+          id: 'fetch-api',
+          title: 'Fetch API',
+          rung: '0b',
+          code: 'export default { tier: 0, origin: "https://portal.example.com", request: () => ({ url: "https://portal.example.com/api" }) };',
+          fallbackCode: 'export default async (page) => ({ ok: true });',
+        },
+        {
+          id: 'click-export',
+          title: 'Click Export',
+          rung: 4,
+          code: 'export default async (page) => ({ exported: true });',
+        },
+      ],
+    }));
+    await execFileAsync('node', [
+      'skills/learn/scripts/package-workflow.mjs',
+      '--spec',
+      mixedSpecPath,
+    ], { env: { ...process.env, HOME: tmpHome }, encoding: 'utf8' });
+
+    const mixedSkillMd = readFileSync(join(tmpHome, '.agents', 'skills', 'do-mixed-flow', 'SKILL.md'), 'utf8');
+    assert.match(mixedSkillMd, /browser\.mjs do-mixed-flow start https:\/\/portal\.example\.com/);
+    assert.match(mixedSkillMd, /browser\.mjs do-mixed-flow stop/);
+    assert.match(mixedSkillMd, /AUTH_REQUIRED/);
+    assert.match(mixedSkillMd, /browser\.mjs do-mixed-flow save-session/);
+
+    // 3. Workflow with hasParallel: true generates do-<name>.prose.md
+    const parallelSpecPath = join(tmpHome, 'parallel-spec.json');
+    writeFileSync(parallelSpecPath, JSON.stringify({
+      name: 'parallel-flow',
+      title: 'Parallel Flow',
+      hasParallel: true,
+      steps: [
+        { id: 'branch-a', title: 'Branch A', rung: 2, code: 'export const tier = 2; export async function run() { return { a: 1 }; }' },
+        { id: 'branch-b', title: 'Branch B', rung: 2, code: 'export const tier = 2; export async function run() { return { b: 2 }; }' },
+      ],
+    }));
+    await execFileAsync('node', [
+      'skills/learn/scripts/package-workflow.mjs',
+      '--spec',
+      parallelSpecPath,
+    ], { env: { ...process.env, HOME: tmpHome }, encoding: 'utf8' });
+
+    const parallelDir = join(tmpHome, '.agents', 'skills', 'do-parallel-flow');
+    assert.equal(existsSync(join(parallelDir, 'do-parallel-flow.prose.md')), true);
+    const proseContent = readFileSync(join(parallelDir, 'do-parallel-flow.prose.md'), 'utf8');
+    assert.match(proseContent, /parallel:/);
+  } finally {
+    rmSync(tmpHome, { recursive: true, force: true });
+  }
+});

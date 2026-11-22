@@ -25,14 +25,14 @@ In `personal` mode, speak in the person's words: steps, pages, "instantly", "I'l
 
 ## Flow (record)
 
-1. **Check catalog & set up.** In `personal` mode, run `npx -y api-anything search <site/task>` first to reuse or blend existing operations. Follow [references/recording.md](references/recording.md) § Setup. Done when Chrome is attached or catalog ops cover the task.
-2. **Record two samples.** Follow [references/recording.md](references/recording.md) for the mode using two distinct inputs (`example1`, `example2`). Done when both trace folders hold `.network` files and you have the step list.
-3. **Summarise & diff.** Run `trace-summary.mjs` and `diff-samples.mjs` on the trace folders; work from their redacted output alone. Done when changing parameter slots are identified.
-4. **Compile each step.** Follow [references/compiling.md](references/compiling.md). Done when every step has a rung, a check, and a fallback (or pause gate in `client-zero-storage`).
+1. **Check catalog & set up.** In `personal` mode, run `npx -y api-anything search <site/task>` first. If catalog ops cover the entire task, skip Steps 2–3 and go straight to Step 4. Otherwise follow [references/recording.md](references/recording.md) § Setup. Done when catalog ops cover the task or Chrome is attached.
+2. **Record.** Follow [references/recording.md](references/recording.md) for the mode. Record two samples with distinct inputs (`example1`, `example2`) into separate `sample-1/` and `sample-2/` trace folders when the task takes parameters, or one sample when parameterless. Done when each trace folder holds `.network` files and you have the step list.
+3. **Summarise & diff.** Run `node ~/.agents/skills/learn/scripts/diff-samples.mjs <sample-1> <sample-2>` (for 2 samples) or `node ~/.agents/skills/learn/scripts/trace-summary.mjs <trace-dir>` (for 1 sample); work from their redacted output alone. Done when requests and changing parameter slots are identified.
+4. **Compile each step.** Follow [references/compiling.md](references/compiling.md). Done when every step has a rung, a check, and—for Rung 0b/1 steps—a fallback (or pause gate in `client-zero-storage`).
 5. **Look for better ways.** In `personal` mode, follow [references/improve.md](references/improve.md). Done when you hold up to three proposals or one line saying the recording is already best.
 6. **Retro before saving.** Follow [references/retro.md](references/retro.md) § Before saving. Done when the person approves the step table and each proposal.
 7. **Package & validate.** Follow [references/workflow-package.md](references/workflow-package.md) using `package-workflow.mjs`. Done when the skill (with dual symlinks) or validated zero-storage bundle is written.
-8. **Verify & clean up.** Run two live checks with different inputs (confirming one real save if mutating), delete trace folders, and tell the person the workflow name and trigger phrase.
+8. **Verify & clean up.** In `personal` mode, run two live checks with different inputs (confirming one real save if mutating), delete trace folders, and tell the person the workflow name and trigger phrase. In `client-zero-storage`, verify `validate-zero-storage.mjs` passes on the bundle, delete trace folders, and report the bundle path and manifest summary.
 
 ## Guardrails
 

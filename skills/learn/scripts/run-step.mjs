@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { validateZeroStorageSource } from './validate-zero-storage.mjs';
 
 function resolveLearnSkillHome(opts = {}) {
   if (opts.learnSkillHome) return opts.learnSkillHome;
@@ -30,20 +31,115 @@ function resolveFallbackFile(absStepFile, explicitPath, stepProp, suffixes) {
   return null;
 }
 
-function defaultPlaywrightAdapter({ workflow, stepFile, inputs, runDir }) {
-  const step = readFileSync(stepFile, 'utf8').trim().replace(/;$/, '');
-  const code = `async (page) => await (${step})(page, ${JSON.stringify(inputs)})`;
-  const out = execFileSync(
-    'npx',
-    ['-y', 'playwright@1.64.1', 'cli', `-s=${workflow}`, 'run-code', code, '--raw'],
-    { encoding: 'utf8', cwd: runDir }
-  );
-  if (/^### Error/m.test(out)) {
-    return { ok: false, error: out };
+export function buildPlaywrightRunCode(rawSource, inputs = {}, { profile = 'personal' } = {}) {
+  const trimmed = rawSource.trim();
+  const hasExport = /^\s*export\b/m.test(trimmed);
+  if (!hasExport) {
+    const expr = trimmed.replace(/;$/, '');
+    return `async (page) => await (${expr})(page, ${JSON.stringify(inputs)})`;
   }
-  let data = out;
+
+  let hasDefaultExport = false;
+  let body = trimmed.replace(/^([ \t]*)export\s+default\s+/gm, (_, indent) => {
+    hasDefaultExport = true;
+    return `${indent}const __defaultExport = `;
+  });
+
+  body = body.replace(
+    /^([ \t]*)export\s+(?=(?:async\s+)?function\b|const\b|let\b|var\b|class\b)/gm,
+    '$1'
+  );
+
+  body = body.replace(/^([ \t]*)export\s*\{([^}]*)\}\s*;?/gm, (_, indent, specifiers) => {
+    const lines = [];
+    for (const part of specifiers.split(',').map((s) => s.trim()).filter(Boolean)) {
+      const m = part.match(/^([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)$/);
+      if (m) {
+        if (m[2] === 'default') {
+          hasDefaultExport = true;
+          lines.push(`${indent}const __defaultExport = ${m[1]};`);
+        } else if (m[2] === 'run') {
+          lines.push(`${indent}const __namedRun = ${m[1]};`);
+        }
+      }
+    }
+    return lines.join('\n');
+  });
+
+  const runSigMatch = trimmed.match(/\b(?:async\s+)?function\s+run\s*\(([^)]*)\)|\bconst\s+run\s*=\s*(?:async\s*)?\(([^)]*)\)/);
+  const runParams = (runSigMatch?.[1] ?? runSigMatch?.[2] ?? '').trim();
+  const destructuresPage = /^\{\s*page\b/.test(runParams);
+  const takesPageParam = /^page\b/.test(runParams) || destructuresPage;
+  const usesPageInSource = /\bpage\s*\./.test(trimmed) || /\bctx\.page\b/.test(trimmed);
+
+  const runInPageContext =
+    profile === 'client-zero-storage' ||
+    (!hasDefaultExport && Boolean(runSigMatch) && !takesPageParam && !usesPageInSource);
+
+  const serializedInputs = JSON.stringify(inputs);
+  const resolveTarget = `
+  const __target = typeof __defaultExport !== 'undefined'
+    ? (typeof __defaultExport === 'function' ? __defaultExport : __defaultExport?.run)
+    : (typeof __namedRun === 'function' ? __namedRun : (typeof run === 'function' ? run : undefined));
+  if (typeof __target !== 'function') {
+    throw new Error('Browser step must export a default function or run(ctx)');
+  }`;
+
+  if (runInPageContext) {
+    return `async (page) => {
+  return await page.evaluate(async (__inputs) => {
+${body};
+${resolveTarget}
+    const __ctxObj = typeof __defaultExport === 'object' && __defaultExport !== null ? __defaultExport : undefined;
+    return await __target.call(__ctxObj, __inputs);
+  }, ${serializedInputs});
+}`;
+  }
+
+  const callExpr = destructuresPage
+    ? `await __target.call(__ctxObj, { page, inputs: __inputs, ...__inputs })`
+    : `await __target.call(__ctxObj, page, __inputs)`;
+
+  return `async (page) => {
+  const __inputs = ${serializedInputs};
+${body};
+${resolveTarget}
+  const __ctxObj = typeof __defaultExport === 'object' && __defaultExport !== null ? __defaultExport : undefined;
+  return ${callExpr};
+}`;
+}
+
+export function defaultPlaywrightAdapter({
+  workflow,
+  stepFile,
+  inputs = {},
+  runDir,
+  profile = 'personal',
+  execFileSync: execFn = execFileSync,
+}) {
+  const rawSource = readFileSync(stepFile, 'utf8');
+  const code = buildPlaywrightRunCode(rawSource, inputs, { profile });
+  let out;
   try {
-    data = JSON.parse(out);
+    out = execFn(
+      'npx',
+      ['-y', 'playwright@1.64.1', 'cli', `-s=${workflow}`, 'run-code', code, '--raw'],
+      { encoding: 'utf8', cwd: runDir }
+    );
+  } catch (err) {
+    const detail = [err?.stdout, err?.stderr, err?.message]
+      .filter(Boolean)
+      .map((s) => String(s).trim())
+      .find(Boolean) || 'Playwright execution failed';
+    return { ok: false, error: detail };
+  }
+  const text = String(out ?? '');
+  if (/^### Error/m.test(text)) {
+    return { ok: false, error: text.trim() };
+  }
+  let data = text;
+  try {
+    data = JSON.parse(text);
   } catch {}
   return { ok: true, data };
 }
@@ -57,9 +153,19 @@ async function loadStepModule(stepFile) {
   const mod = await import(pathToFileURL(abs).href);
   const def = mod.default ?? mod;
   if (typeof def === 'function') {
-    return { tier: mod.tier ?? 1, run: def, file: abs };
+    return {
+      tier: mod.tier ?? 1,
+      ...(mod.rung !== undefined ? { rung: mod.rung } : {}),
+      run: def,
+      file: abs,
+    };
   }
-  return { ...def, file: abs };
+  return {
+    ...(mod.tier !== undefined ? { tier: mod.tier } : {}),
+    ...(mod.rung !== undefined ? { rung: mod.rung } : {}),
+    ...def,
+    file: abs,
+  };
 }
 
 export async function runStep(options) {
@@ -74,10 +180,14 @@ export async function runStep(options) {
     fallbackFile,
     clickFallbackFile,
     browserAdapter = defaultPlaywrightAdapter,
+    execFileSync: execFn,
   } = options;
 
   if (!workflow || !stepFile) {
     throw new Error('workflow and stepFile are required');
+  }
+  if (profile !== 'personal' && profile !== 'client-zero-storage') {
+    throw new Error(`Invalid profile "${profile}". Expected "personal" or "client-zero-storage".`);
   }
 
   const absStepFile = resolve(stepFile);
@@ -85,13 +195,14 @@ export async function runStep(options) {
 
   // Zero-storage guarantee: never import http-step.mjs or session-vault.mjs under client-zero-storage.
   if (profile === 'client-zero-storage') {
-    const forbiddenPattern = /\b(http-step|session-vault|readVault|writeVault|api-anything|document\.cookie|chrome\.cookies|cookieStore|node:fs|tier\s*[:=]\s*0|rung\s*[:=]\s*['"]?0[ab]?['"]?)\b/;
-    if (forbiddenPattern.test(rawSource)) {
+    const sourceReport = validateZeroStorageSource(rawSource, basename(absStepFile));
+    if (!sourceReport.ok) {
       return {
         ok: false,
         status: 'PROFILE_FORBIDDEN',
         code: 'PROFILE_FORBIDDEN',
-        message: 'Tier 0 HTTP, session vault, and cookie/token export are forbidden under client-zero-storage profile',
+        message: sourceReport.violations.map((v) => v.message).join('; '),
+        violations: sourceReport.violations,
       };
     }
   }
@@ -101,9 +212,10 @@ export async function runStep(options) {
   mkdirSync(runDir, { recursive: true });
 
   const stepDef = await loadStepModule(absStepFile);
-  const isTier0 = stepDef.tier === 0 || stepDef.rung === '0b';
+  const isTier0 = ['0', '0a', '0b'].includes(String(stepDef.tier ?? stepDef.rung ?? ''));
+  const hasForbiddenRung = ['0', '0a', '0b'].includes(String(stepDef.rung ?? ''));
 
-  if (profile === 'client-zero-storage' && isTier0) {
+  if (profile === 'client-zero-storage' && (isTier0 || hasForbiddenRung)) {
     return {
       ok: false,
       status: 'PROFILE_FORBIDDEN',
@@ -118,14 +230,25 @@ export async function runStep(options) {
 
   if (isTier0) {
     const { executeHttpStep } = await import('./http-step.mjs');
-    result = await executeHttpStep(stepDef, inputs, {
-      profile,
-      homeDir,
-      learnSkillHome: learnHome,
-      sessionsDir,
-    });
+    try {
+      result = await executeHttpStep(stepDef, inputs, {
+        profile,
+        homeDir,
+        learnSkillHome: learnHome,
+        sessionsDir,
+      });
+    } catch (err) {
+      result = {
+        ok: false,
+        tier: 0,
+        status: 'HTTP_ERROR',
+        code: 'HTTP_ERROR',
+        error: err?.message || String(err),
+      };
+    }
 
-    if (!result.ok && result.status === 'BOT_BLOCKED') {
+    if (!result.ok && (result.status === 'BOT_BLOCKED' || result.status === 'CHECK_FAILED')) {
+      const fallbackReason = result.status === 'CHECK_FAILED' ? 'check_failed' : '403_bot_block';
       const rung1Path = resolveFallbackFile(absStepFile, fallbackFile, stepDef.fallback, ['.browser.mjs', '.browser.js']);
       const rung4Path = resolveFallbackFile(absStepFile, clickFallbackFile, stepDef.clickFallback, ['.click.mjs', '.click.js']);
 
@@ -136,6 +259,8 @@ export async function runStep(options) {
           inputs,
           runDir,
           tier: 1,
+          profile,
+          execFileSync: execFn,
         });
         if (r1?.ok) {
           result = {
@@ -143,7 +268,7 @@ export async function runStep(options) {
             tier: 1,
             fallback: true,
             fallbackFrom: 0,
-            reason: '403_bot_block',
+            reason: fallbackReason,
             data: r1.data,
           };
         } else if (rung4Path) {
@@ -153,6 +278,8 @@ export async function runStep(options) {
             inputs,
             runDir,
             tier: 4,
+            profile,
+            execFileSync: execFn,
           });
           if (r4?.ok) {
             result = {
@@ -160,7 +287,7 @@ export async function runStep(options) {
               tier: 4,
               fallback: true,
               fallbackFrom: 1,
-              reason: '403_bot_block',
+              reason: fallbackReason,
               data: r4.data,
             };
           } else {
@@ -190,34 +317,58 @@ export async function runStep(options) {
           inputs,
           runDir,
           tier: 4,
+          profile,
+          execFileSync: execFn,
         });
         result = r4?.ok
-          ? { ok: true, tier: 4, fallback: true, fallbackFrom: 0, reason: '403_bot_block', data: r4.data }
+          ? { ok: true, tier: 4, fallback: true, fallbackFrom: 0, reason: fallbackReason, data: r4.data }
           : { ok: false, tier: 4, fallback: true, fallbackFrom: 0, status: 'FALLBACK_FAILED', error: r4?.error || 'Rung 4 fallback failed' };
       }
     }
-  } else if (stepDef.tier === 2 && typeof stepDef.run === 'function') {
-    const data = await stepDef.run(inputs);
-    result = { ok: true, tier: 2, data };
+  } else if (Number(stepDef.tier ?? stepDef.rung) === 2 && typeof stepDef.run === 'function') {
+    try {
+      const data = await stepDef.run(inputs);
+      result = { ok: true, tier: 2, data };
+    } catch (err) {
+      result = {
+        ok: false,
+        tier: 2,
+        status: 'STEP_FAILED',
+        code: 'STEP_FAILED',
+        error: err?.message || String(err),
+      };
+    }
   } else {
-    const adapterRes = await browserAdapter({
-      workflow,
-      stepFile: absStepFile,
-      stepDef,
-      inputs,
-      runDir,
-      tier: stepDef.tier ?? 1,
-    });
-    result = {
-      ok: Boolean(adapterRes?.ok),
-      tier: stepDef.tier ?? 1,
-      data: adapterRes?.data,
-      error: adapterRes?.error,
-    };
+    try {
+      const adapterRes = await browserAdapter({
+        workflow,
+        stepFile: absStepFile,
+        stepDef,
+        inputs,
+        runDir,
+        tier: stepDef.tier ?? 1,
+        profile,
+        execFileSync: execFn,
+      });
+      result = {
+        ok: Boolean(adapterRes?.ok),
+        tier: stepDef.tier ?? 1,
+        data: adapterRes?.data,
+        error: adapterRes?.error,
+      };
+    } catch (err) {
+      result = {
+        ok: false,
+        tier: stepDef.tier ?? 1,
+        status: 'STEP_FAILED',
+        code: 'STEP_FAILED',
+        error: err?.message || String(err),
+      };
+    }
   }
 
   const serialized = result.ok
-    ? (typeof result.data === 'string' ? result.data : JSON.stringify(result.data))
+    ? (typeof result.data === 'string' ? result.data : JSON.stringify(result.data ?? null))
     : JSON.stringify(result);
 
   appendFileSync(
@@ -268,6 +419,15 @@ if (isMain) {
     console.error('usage: node run-step.mjs <workflow> <step.mjs> [inputs-json] [--profile=personal|client-zero-storage]');
     process.exit(2);
   }
+  if (values.profile !== 'personal' && values.profile !== 'client-zero-storage') {
+    process.stdout.write(JSON.stringify({
+      ok: false,
+      status: 'INVALID_PROFILE',
+      code: 'INVALID_PROFILE',
+      message: `Invalid profile "${values.profile}". Expected "personal" or "client-zero-storage".`,
+    }) + '\n');
+    process.exit(2);
+  }
   let browserAdapter;
   if (values['browser-adapter']) {
     const adapterMod = await import(pathToFileURL(resolve(values['browser-adapter'])).href);
@@ -287,7 +447,7 @@ if (isMain) {
     process.stdout.write(JSON.stringify(res) + '\n');
     process.exit(res.status === 'PROFILE_FORBIDDEN' ? 2 : 1);
   }
-  const out = typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
+  const out = typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null);
   if (out.length <= 4000) process.stdout.write(`Saved to ${res.savedPath}\n${out}\n`);
   else process.stdout.write(`Saved ${out.length} characters to ${res.savedPath}\nStarts with: ${out.slice(0, 300)}\n`);
   process.exit(0);

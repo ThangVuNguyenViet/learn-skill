@@ -5,15 +5,19 @@ import { fileURLToPath } from 'node:url';
 
 const FORBIDDEN_OUTPUT_KEY = /^(cookie|cookies|session|session[-_]?token|storage[-_]?state|refresh[-_]?token|access[-_]?token|jwt|csrf|xsrf|bearer)$/i;
 
+const NODE_BUILTIN_SPEC = '(?:node:[a-z0-9_/-]+|(?:fs(?:/promises)?|path|os|child_process|http|https|net|crypto|vm|url|util|stream|buffer|events|worker_threads))';
+
 const CODE_RULES = [
   {
     rule: 'no-node-builtins',
-    pattern: /(?:from\s+['"](?:node:)?(?:fs|path|os|child_process|http|https|net|crypto|vm)['"]|require\s*\(\s*['"](?:node:)?(?:fs|path|os|child_process|http|https|net|crypto|vm)['"]\s*\)|\bprocess\.(?:env|exit)\b)/,
+    pattern: new RegExp(
+      `(?:from\\s+['"]${NODE_BUILTIN_SPEC}['"]|(?:require|import)\\s*\\(\\s*['"]${NODE_BUILTIN_SPEC}['"]\\s*\\)|\\bprocess\\.(?:env|exit)\\b)`
+    ),
     message: 'Node built-in modules and process globals are forbidden in client-zero-storage browser modules',
   },
   {
     rule: 'no-tier0-or-catalog',
-    pattern: /\b(?:http-step|run-step|api-anything|playwright)\b|\btier\s*[:=]\s*0\b|\brung\s*[:=]\s*['"]?0[ab]?['"]?/,
+    pattern: /\b(?:http-step|run-step|api-anything|playwright)\b|\btier\s*[:=]\s*['"]?0[ab]?['"]?|\brung\s*[:=]\s*['"]?0[ab]?['"]?/,
     message: 'Tier 0 HTTP runners, api-anything, and Playwright CLI references are forbidden in client-zero-storage',
   },
   {
@@ -23,10 +27,24 @@ const CODE_RULES = [
   },
   {
     rule: 'no-cookie-or-token-exfiltration',
-    pattern: /\b(?:document\.cookie|document\s*\[\s*['"]cookie['"]\s*\]|chrome\.cookies|browser\.cookies|cookieStore)\b|\b(?:localStorage|sessionStorage)\.(?:getItem|key)\b|(?:Object\.(?:entries|keys|values)|JSON\.stringify)\s*\(\s*(?:localStorage|sessionStorage)\s*\)/,
+    pattern: /\b(?:document\.cookie|document\s*\[\s*['"]cookie['"]\s*\]|chrome\.cookies|browser\.cookies|cookieStore)\b|\b(?:localStorage|sessionStorage)\s*(?:\.\s*[A-Za-z_$][\w$]*|\[)|(?:window|globalThis|self)\s*\[\s*['"](?:localStorage|sessionStorage)['"]\s*\]|(?:Object\.(?:entries|keys|values)|JSON\.stringify)\s*\(\s*(?:localStorage|sessionStorage)\s*\)/,
     message: 'Reading or exporting cookies or browser storage tokens is forbidden in client-zero-storage',
   },
 ];
+
+export function validateZeroStorageSource(code, filename = 'step.mjs') {
+  const violations = [];
+  for (const check of CODE_RULES) {
+    if (check.pattern.test(code)) {
+      violations.push({ rule: check.rule, file: filename, message: check.message });
+    }
+  }
+  return {
+    ok: violations.length === 0,
+    file: filename,
+    violations,
+  };
+}
 
 export function validateZeroStorageBundle(bundleDir) {
   const absDir = resolve(bundleDir);
@@ -88,11 +106,8 @@ export function validateZeroStorageBundle(bundleDir) {
     const filePath = join(absDir, entry.name);
     const code = readFileSync(filePath, 'utf8');
 
-    for (const check of CODE_RULES) {
-      if (check.pattern.test(code)) {
-        violations.push({ rule: check.rule, file: entry.name, message: check.message });
-      }
-    }
+    const sourceReport = validateZeroStorageSource(code, entry.name);
+    violations.push(...sourceReport.violations);
 
     if (entry.name.startsWith('step-')) {
       const exportsRun = /export\s+(?:async\s+)?function\s+run\b|export\s*\{[^}]*\brun\b/.test(code);

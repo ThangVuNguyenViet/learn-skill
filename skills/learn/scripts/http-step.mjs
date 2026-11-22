@@ -109,17 +109,21 @@ function parseResponseBody(rawText, contentType) {
 async function sendWithVault(stepDef, reqSpec, vault, origin, vaultOpts) {
   let currentVault = vault;
   const headers = new Headers(reqSpec.headers || {});
+  const sensitiveHeaders = new Set(['cookie', 'authorization']);
 
   if (stepDef.auth) {
     const authSpec = { header: 'Authorization', prefix: 'Bearer ', ...stepDef.auth };
+    sensitiveHeaders.add(authSpec.header.toLowerCase());
     currentVault = await resolveDynamicHeader(authSpec, { vault: currentVault, origin, targetUrl: reqSpec.url, headers, vaultOpts });
   }
   if (stepDef.csrf) {
     const csrfSpec = { header: 'x-csrf-token', ...stepDef.csrf };
+    sensitiveHeaders.add(csrfSpec.header.toLowerCase());
     currentVault = await resolveDynamicHeader(csrfSpec, { vault: currentVault, origin, targetUrl: reqSpec.url, headers, vaultOpts });
   }
   if (Array.isArray(stepDef.dynamicHeaders)) {
     for (const dh of stepDef.dynamicHeaders) {
+      if (dh) sensitiveHeaders.add((dh.header || 'x-csrf-token').toLowerCase());
       currentVault = await resolveDynamicHeader(dh, { vault: currentVault, origin, targetUrl: reqSpec.url, headers, vaultOpts });
     }
   }
@@ -139,14 +143,24 @@ async function sendWithVault(stepDef, reqSpec, vault, origin, vaultOpts) {
     }
   }
 
+  const initialOrigin = new URL(reqSpec.url).origin;
   let currentUrl = reqSpec.url;
   let currentMethod = reqSpec.method || 'GET';
   let currentBody = body;
+  let crossedOrigin = false;
   let res;
 
   for (let hop = 0; hop < 5; hop++) {
+    const hopOrigin = new URL(currentUrl).origin;
+    if (hopOrigin !== initialOrigin) {
+      crossedOrigin = true;
+    }
     const hopHeaders = new Headers(headers);
-    if (currentVault) {
+    if (crossedOrigin) {
+      for (const h of sensitiveHeaders) {
+        hopHeaders.delete(h);
+      }
+    } else if (currentVault) {
       const { header: cookieHeader } = cookiesForUrl(currentVault, currentUrl);
       if (cookieHeader && !reqSpec.headers?.cookie && !reqSpec.headers?.Cookie) {
         hopHeaders.set('cookie', cookieHeader);
@@ -160,7 +174,7 @@ async function sendWithVault(stepDef, reqSpec, vault, origin, vaultOpts) {
     });
 
     const setCookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
-    if (setCookies.length && currentVault) {
+    if (setCookies.length && currentVault && !crossedOrigin) {
       currentVault = structuredClone(currentVault);
       applySetCookies(currentVault, currentUrl, setCookies);
       writeVault(origin, currentVault, vaultOpts);
@@ -172,6 +186,12 @@ async function sendWithVault(stepDef, reqSpec, vault, origin, vaultOpts) {
       const nextUrl = new URL(location, currentUrl).toString();
       if (LOGIN_REDIRECT_RE.test(nextUrl)) {
         return { res, rawText: '', parsed: null, loginRedirect: nextUrl, vault: currentVault };
+      }
+      if (new URL(nextUrl).origin !== initialOrigin) {
+        crossedOrigin = true;
+        for (const h of sensitiveHeaders) {
+          headers.delete(h);
+        }
       }
       currentUrl = nextUrl;
       if (res.status === 301 || res.status === 302 || res.status === 303) {
@@ -268,7 +288,11 @@ function authRequiredResult(origin, httpStatus, reason) {
 }
 
 export async function executeHttpStep(stepDef, inputs = {}, opts = {}) {
-  assertVaultAllowed(opts);
+  const profile = opts.profile ?? 'personal';
+  if (profile !== 'personal' && profile !== 'client-zero-storage') {
+    throw new Error(`Invalid profile "${profile}". Expected "personal" or "client-zero-storage".`);
+  }
+  assertVaultAllowed({ ...opts, profile });
 
   const reqSpec = typeof stepDef.request === 'function'
     ? await stepDef.request(inputs)
@@ -286,7 +310,7 @@ export async function executeHttpStep(stepDef, inputs = {}, opts = {}) {
     reqSpec.url = u.toString();
   }
 
-  const origin = stepDef.origin || new URL(reqSpec.url).origin;
+  const origin = opts.origin || stepDef.origin || new URL(reqSpec.url).origin;
   const vaultOpts = {
     profile: opts.profile || 'personal',
     homeDir: opts.homeDir,
@@ -349,12 +373,25 @@ export async function executeHttpStep(stepDef, inputs = {}, opts = {}) {
     };
   }
 
-  const data = typeof stepDef.parse === 'function'
-    ? await stepDef.parse(attempt.res, attempt.parsed, inputs)
-    : attempt.parsed;
+  let data;
+  try {
+    data = typeof stepDef.parse === 'function'
+      ? await stepDef.parse(attempt.res, attempt.parsed, inputs)
+      : attempt.parsed;
 
-  if (typeof stepDef.check === 'function') {
-    await stepDef.check(data, inputs);
+    if (typeof stepDef.check === 'function') {
+      await stepDef.check(data, inputs);
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      tier: 0,
+      httpStatus: attempt.res.status,
+      status: 'CHECK_FAILED',
+      code: 'CHECK_FAILED',
+      origin,
+      error: err?.message || String(err),
+    };
   }
 
   return {
@@ -385,7 +422,16 @@ if (isMain) {
   });
   const [stepFile, inputsJson = '{}'] = positionals;
   if (!stepFile) {
-    console.error('usage: node http-step.mjs <step.mjs> [inputs-json] [--profile=personal|client-zero-storage]');
+    console.error('usage: node http-step.mjs <step.mjs> [inputs-json] [--profile=personal|client-zero-storage] [--origin=<url>]');
+    process.exit(2);
+  }
+  if (values.profile !== 'personal' && values.profile !== 'client-zero-storage') {
+    process.stdout.write(JSON.stringify({
+      ok: false,
+      status: 'INVALID_PROFILE',
+      code: 'INVALID_PROFILE',
+      message: `Invalid profile "${values.profile}". Expected "personal" or "client-zero-storage".`,
+    }) + '\n');
     process.exit(2);
   }
   if (values.profile === 'client-zero-storage') {
@@ -400,7 +446,10 @@ if (isMain) {
   const mod = await import(pathToFileURL(resolve(stepFile)).href);
   const stepDef = mod.default ?? mod;
   const inputs = JSON.parse(inputsJson);
-  const result = await executeHttpStep(stepDef, inputs, { profile: values.profile });
+  const result = await executeHttpStep(stepDef, inputs, {
+    profile: values.profile,
+    origin: values.origin,
+  });
   process.stdout.write(JSON.stringify(result) + '\n');
   process.exit(result.ok ? 0 : 1);
 }

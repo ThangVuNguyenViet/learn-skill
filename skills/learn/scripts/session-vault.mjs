@@ -96,7 +96,7 @@ export function deleteVault(originOrUrl, opts = {}) {
   if (existsSync(filePath)) rmSync(filePath);
 }
 
-function domainMatches(cookieDomain, hostname) {
+export function domainMatches(cookieDomain, hostname) {
   if (!cookieDomain) return false;
   const cleanCookie = cookieDomain.replace(/^\./, '').toLowerCase();
   const cleanHost = hostname.toLowerCase();
@@ -105,6 +105,25 @@ function domainMatches(cookieDomain, hostname) {
     return cleanHost.endsWith(`.${cleanCookie}`);
   }
   return false;
+}
+
+export function filterStorageStateForOrigin(storageState, originOrUrl) {
+  const u = new URL(originOrUrl);
+  const targetOrigin = u.origin;
+  const targetHost = u.hostname;
+  const cookies = (storageState?.cookies ?? []).filter((c) => {
+    if (!c?.name || !c?.domain) return false;
+    return domainMatches(c.domain, targetHost);
+  });
+  const origins = (storageState?.origins ?? []).filter((o) => {
+    if (!o?.origin) return false;
+    try {
+      return new URL(o.origin).origin === targetOrigin;
+    } catch {
+      return false;
+    }
+  });
+  return { cookies, origins };
 }
 
 function pathMatches(cookiePath = '/', reqPath = '/') {

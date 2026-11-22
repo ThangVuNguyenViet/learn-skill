@@ -2,7 +2,7 @@
 // Start, stop, or capture domain session state for a workflow's Playwright CLI session.
 // Usage: node browser.mjs <workflow> start [start-url] | stop | save-session <origin> [--profile=personal|client-zero-storage]
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -13,6 +13,16 @@ const { values, positionals } = parseArgs({
   },
   allowPositionals: true,
 });
+
+if (values.profile !== 'personal' && values.profile !== 'client-zero-storage') {
+  console.error(JSON.stringify({
+    ok: false,
+    status: 'INVALID_PROFILE',
+    code: 'INVALID_PROFILE',
+    message: `Invalid profile "${values.profile}". Expected "personal" or "client-zero-storage".`,
+  }));
+  process.exit(2);
+}
 
 const [workflow, action, target] = positionals;
 if (!workflow || !['start', 'stop', 'save-session'].includes(action)) {
@@ -30,10 +40,16 @@ if (action === 'save-session' && values.profile === 'client-zero-storage') {
   process.exit(2);
 }
 
+process.umask(0o077);
 const learnHome = process.env.LEARN_SKILL_HOME || join(process.env.HOME || homedir(), '.learn-skill');
-const runDir = join(learnHome, 'runs', workflow);
+const runsDir = join(learnHome, 'runs');
+const runDir = join(runsDir, workflow);
 mkdirSync(learnHome, { recursive: true, mode: 0o700 });
-mkdirSync(runDir, { recursive: true });
+chmodSync(learnHome, 0o700);
+mkdirSync(runsDir, { recursive: true, mode: 0o700 });
+chmodSync(runsDir, 0o700);
+mkdirSync(runDir, { recursive: true, mode: 0o700 });
+chmodSync(runDir, 0o700);
 
 const tokenFile = join(learnHome, '.extension-token');
 const legacyTokenFile = join(process.env.HOME || homedir(), '.claude', 'workflow-runs', '.extension-token');
@@ -61,18 +77,30 @@ if (action === 'save-session') {
     console.error('usage: node browser.mjs <workflow> save-session <origin>');
     process.exit(2);
   }
+  let targetOrigin;
+  try {
+    targetOrigin = new URL(target).origin;
+  } catch {
+    console.error(`Invalid origin URL "${target}" (expected full origin like https://example.com)`);
+    process.exit(2);
+  }
   const tmpState = join(runDir, '.tmp-storage-state.json');
   try {
+    writeFileSync(tmpState, '', { mode: 0o600 });
+    chmodSync(tmpState, 0o600);
     pw('state-save', tmpState);
+    if (existsSync(tmpState)) chmodSync(tmpState, 0o600);
     const storageState = JSON.parse(readFileSync(tmpState, 'utf8'));
-    const { writeVault } = await import('./session-vault.mjs');
-    const { path } = writeVault(target, {
-      origin: new URL(target).origin,
-      storageState,
+    const { filterStorageStateForOrigin, updateVault } = await import('./session-vault.mjs');
+    const filteredState = filterStorageStateForOrigin(storageState, targetOrigin);
+    const { path } = updateVault(targetOrigin, (current) => ({
+      ...current,
+      origin: targetOrigin,
+      storageState: filteredState,
       lastVerifiedAt: new Date().toISOString(),
-    }, { profile: values.profile, learnSkillHome: learnHome });
+    }), { profile: values.profile, learnSkillHome: learnHome });
     chmodSync(path, 0o600);
-    console.log(JSON.stringify({ ok: true, origin: new URL(target).origin, vaultPath: path }));
+    console.log(JSON.stringify({ ok: true, origin: targetOrigin, vaultPath: path }));
   } finally {
     if (existsSync(tmpState)) rmSync(tmpState, { force: true });
   }

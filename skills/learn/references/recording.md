@@ -10,7 +10,7 @@ Before launching Playwright recording in `personal` mode, query the shared catal
 npx -y api-anything search "<site or task>"
 ```
 
-If matching operations exist, offer to reuse them directly or blend them with private authenticated steps in the same workflow. Skip this step in `--profile=client-zero-storage`.
+If matching operations cover the whole task, skip recording and compile them directly as Rung 0a steps. If they cover part of the task, blend them with recorded private steps in the same workflow. Skip this step in `--profile=client-zero-storage`.
 
 ## Setup
 
@@ -25,22 +25,23 @@ Attach with `node ~/.agents/skills/learn/scripts/browser.mjs learn-<workflow> st
 
 **The Playwright tab group.** Attached, Playwright sees only the tabs in its own Chrome tab group. Links opened from a tab in the group (including ⌘-click) open inside it and are recorded. A tab opened with ⌘T or from a bookmark lands outside: the person drags it into the *Playwright* group, and recording picks it up from the page it is on (what happened in it before the drag is not recorded). Tell the person: "Work in the tabs inside the *Playwright* group. If you open a new tab, drag it into the group first." You can also open a tab there with `pw tab-new <url>`.
 
-**Finding the trace.** `tracing-stop` prints a relative `traces/trace-<id>.network`. Attached sessions write it under the system temp folder: `dirname "$(ls -t "$TMPDIR"/playwright-artifacts-*/trace-<id>.network | head -1)"` is the folder to summarise. Own-window sessions write it to `.playwright-cli/traces/`.
+**Finding and isolating traces.** `tracing-stop` prints a relative `traces/trace-<id>.network`. Attached sessions write it under the system temp folder (`dirname "$(ls -t "$TMPDIR"/playwright-artifacts-*/trace-<id>.network | head -1)"`); own-window sessions write it to `.playwright-cli/traces/`. Because `trace-summary.mjs` reads every `.network` file in a directory, isolate each sample before recording the next: either run each sample from its own scratchpad folder (`scratch-1/`, `scratch-2/`), or move each sample's `trace-<id>.network` (and `resources/` if present) into separate `sample-1/` and `sample-2/` directories before running `diff-samples.mjs`.
 
 ## Two-sample recording & session capture
 
-Record two runs with distinct inputs (`example1` and `example2`) into separate trace folders whenever the task takes parameters, then run:
+Record two runs with distinct inputs (`example1` and `example2`) into separate `sample-1/` and `sample-2/` trace folders whenever the task takes parameters, then run:
 
 ```bash
-node ~/.agents/skills/learn/scripts/diff-samples.mjs <trace-dir-1> <trace-dir-2>
+node ~/.agents/skills/learn/scripts/diff-samples.mjs <sample-1> <sample-2>
 ```
 
-Use `trace-summary.mjs <trace-dir>` when inspecting individual redacted requests.
+For parameterless tasks, record one sample and inspect it with `node ~/.agents/skills/learn/scripts/trace-summary.mjs <trace-dir>`.
 
-- **`personal` mode:** After signing in during recording, capture the domain's `storageState` into the `0600` per-domain vault:
+- **`personal` mode:** After signing in during recording, capture the domain's `storageState` into the `0600` per-domain vault using a full origin URL with scheme (`https://...`):
   ```bash
-  node ~/.agents/skills/learn/scripts/browser.mjs learn-<workflow> save-session <origin>
+  node ~/.agents/skills/learn/scripts/browser.mjs learn-<workflow> save-session https://seller.example.com
   ```
+  `save-session` filters cookies and `localStorage` to that origin and preserves any existing `refreshRecipe`. If a workflow spans multiple authenticated origins, run `save-session` once per origin.
 - **`client-zero-storage` mode:** Never run `save-session` or touch `~/.learn-skill/sessions/`. Mark every human-only pause gate (`login`, `otp`, `authorize`) in the recorded step list.
 
 ## Person mode ("watch me")
@@ -48,7 +49,7 @@ Use `trace-summary.mjs <trace-dir>` when inspecting individual redacted requests
 1. Attach, then `pw tracing-start` and `pw recording-start`.
 2. Tell the person: "Go ahead in the *Playwright* tab group in Chrome. Say *done* here when you've finished." Wait for *done*.
 3. `pw recording-stop` prints their actions as Playwright code: save it as `actions.js`. It is the step list. People retry, misclick and fix typos: keep the actions that moved the task forward and the last value of each field.
-4. `pw tracing-stop`, then find the trace folder as above.
+4. `pw tracing-stop`, then isolate the trace folder as above.
 
 What they typed (names, phone numbers, emails) is in `actions.js` and the trace. Use it to find the inputs; repeat a typed value back only when they need to confirm it.
 
@@ -58,11 +59,23 @@ What they typed (names, phone numbers, emails) is in `actions.js` and the trace.
 2. `pw recording-start`, then do the task with `pw snapshot`, `pw click`, `pw fill`, `pw goto`, `pw select`, `pw press`. Keep a note of what each action was for.
 3. Before any click that saves, sends, pays or deletes, ask the person.
 4. `pw recording-stop` prints the actions as Playwright code with stable locators: save it as `actions.js`, the step list and the source of every click fallback. Element refs such as `e12` change between visits; use the printed code instead.
-5. `pw tracing-stop`.
+5. `pw tracing-stop`, then isolate the trace folder as above.
 
 ## Replay mode ("save what you just did")
 
 The earlier session's transcript has the browser steps without network detail, so replay them under a trace.
 
-1. Find the transcript (Claude Code: `~/.claude/projects/<slug>/<session-id>.jsonl`; Pi: `~/.pi/agent/sessions/`). With no session named, take the most recent one that used a browser.
-2. Pull its browser steps and run Agent mode, repeating those steps with the same inputs. Skip steps that only read the page for the model unless they decided something.
+1. Find the transcript (with no session named, take the most recent one that used a browser):
+   - **Claude Code:** `~/.claude/projects/<slug>/<session-id>.jsonl` (`<slug>` replaces non-alphanumeric characters in the project path with `-`):
+     ```bash
+     jq -c 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use")
+       | select((.name|test("Browser|claude-in-chrome")) or (.name=="Bash" and (.input.command|test("playwright|browser\\.mjs"))))
+       | {name, input}' <transcript.jsonl>
+     ```
+   - **Pi:** `~/.pi/agent/sessions/--<path>--/<timestamp>_<session-id>.jsonl` (`<path>` strips the leading `/` and replaces `/`, `\`, `:` with `-`):
+     ```bash
+     jq -c 'select(.type=="message" and .message.role=="assistant") | .message.content[]? | select(.type=="toolCall")
+       | select((.name|test("browser|playwright|chrome"; "i")) or (.name=="bash" and (.arguments.command|test("playwright|browser\\.mjs"))))
+       | {name, arguments}' <transcript.jsonl>
+     ```
+2. Pull its browser steps and run Agent mode, repeating those steps with the same inputs. Skip steps that only read the page for the model (screenshots, page text) unless they decided something.

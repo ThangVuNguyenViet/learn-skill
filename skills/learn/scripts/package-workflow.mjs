@@ -70,6 +70,54 @@ function buildMermaidGraph(steps = []) {
   return lines.join('\n');
 }
 
+function buildParallelProseMd(spec, skillName) {
+  if (typeof spec.prose === 'string' && spec.prose.trim()) {
+    return spec.prose;
+  }
+  const params = spec.parameters || [];
+  const returns = spec.returns || [];
+  const steps = spec.steps || [];
+  const paramLines = params.length
+    ? params.map((p) => `- \`${p.name}\`: ${p.description || ''}`).join('\n')
+    : '- None';
+  const returnLines = returns.length
+    ? returns.map((r) => `- \`${r.name}\`: ${r.description || ''}`).join('\n')
+    : '- Final step output';
+  const branchLines = steps.map((step) => {
+    const r = String(step.rung ?? '1');
+    if (r === '0a') {
+      return `  call ${step.id} # npx -y api-anything call ${step.site} ${step.op}`;
+    }
+    if (r === '3') {
+      return `  call ${step.id} # inline judgment`;
+    }
+    return `  call ${step.id} # node ~/.agents/skills/learn/scripts/run-step.mjs ${skillName} ~/.agents/skills/${skillName}/scripts/step-${step.id}.mjs`;
+  }).join('\n');
+
+  return `---
+name: ${skillName}
+kind: function
+---
+
+# ${spec.title || skillName}
+
+### Parameters
+
+${paramLines}
+
+### Returns
+
+${returnLines}
+
+### Execution
+
+\`\`\`prose
+parallel:
+${branchLines}
+\`\`\`
+`;
+}
+
 function buildPersonalSkillMd(spec, skillName) {
   const params = spec.parameters || [];
   const returns = spec.returns || [];
@@ -82,6 +130,12 @@ function buildPersonalSkillMd(spec, skillName) {
   const returnLines = returns.length
     ? returns.map((r) => `- \`${r.name}\`: ${r.description || ''}`).join('\n')
     : '- Final step output';
+
+  const hasDirectBrowserSteps = steps.some((s) => ['1', '4'].includes(String(s.rung ?? '1')));
+  const hasBrowserFallbacks = steps.some((s) => Boolean(s.fallbackCode || s.clickFallbackCode));
+  const hasTier0Steps = steps.some((s) => ['0', '0b'].includes(String(s.rung ?? '')));
+  const originArg = spec.origin ? ` ${spec.origin}` : '';
+  const originPlaceholder = spec.origin || '<origin>';
 
   const stepSections = steps.map((step, idx) => {
     const num = idx + 1;
@@ -111,6 +165,17 @@ function buildPersonalSkillMd(spec, skillName) {
     ? `\nThis workflow uses parallel branches; run \`${skillName}.prose.md\` with OpenProse when executing parallel blocks.\n`
     : '';
 
+  let browserSection = '';
+  if (hasDirectBrowserSteps) {
+    browserSection = `\n## Browser session\n\n- Start before browser steps: \`node ~/.agents/skills/learn/scripts/browser.mjs ${skillName} start${originArg}\`\n- Stop when finished: \`node ~/.agents/skills/learn/scripts/browser.mjs ${skillName} stop\`\n`;
+  } else if (hasBrowserFallbacks) {
+    browserSection = `\n## Browser fallback\n\n- Tier 0 steps run without Chrome. If a step falls back to Rung 1/4 and needs an open browser session, run \`node ~/.agents/skills/learn/scripts/browser.mjs ${skillName} start${originArg}\`, re-run the step, and run \`node ~/.agents/skills/learn/scripts/browser.mjs ${skillName} stop\` when finished.\n`;
+  }
+
+  const authRecoveryLine = hasTier0Steps
+    ? `\n- If a step exits with \`AUTH_REQUIRED\`: run \`node ~/.agents/skills/learn/scripts/browser.mjs ${skillName} start ${originPlaceholder}\`, ask the person to sign in inside Chrome, run \`node ~/.agents/skills/learn/scripts/browser.mjs ${skillName} save-session ${originPlaceholder}\`, run \`node ~/.agents/skills/learn/scripts/browser.mjs ${skillName} stop\`, and retry the step.`
+    : '';
+
   return `---
 name: ${skillName}
 description: ${JSON.stringify(spec.description || `Runs the ${spec.title || skillName} workflow.`)}
@@ -131,14 +196,14 @@ ${returnLines}
 ## Flow
 
 ${buildMermaidGraph(steps)}
-
+${browserSection}
 ## Steps
 
 ${stepSections}
 
 ## Run state & retro
 
-- Run outputs and logs live under \`~/.learn-skill/runs/${skillName}/\` (\`out/\` and \`steps.log\`).
+- Run outputs and logs live under \`~/.learn-skill/runs/${skillName}/\` (\`out/\` and \`steps.log\`).${authRecoveryLine}
 - After the run finishes, follow \`~/.agents/skills/learn/references/retro.md\` § After a run.
 `;
 }
@@ -212,7 +277,10 @@ async function packageZeroStorageBundle(spec, slug, opts = {}) {
 }
 
 export async function packageWorkflow(spec, opts = {}) {
-  const profile = opts.profile || spec.profile || 'personal';
+  const profile = opts.profile ?? spec.profile ?? 'personal';
+  if (profile !== 'personal' && profile !== 'client-zero-storage') {
+    throw new Error(`Invalid profile "${profile}". Expected "personal" or "client-zero-storage".`);
+  }
   const slug = normalizeWorkflowSlug(spec.name);
   const skillName = `do-${slug}`;
   const homeDir = resolveHome(opts);
@@ -249,6 +317,12 @@ export async function packageWorkflow(spec, opts = {}) {
   const skillMdPath = join(canonicalDir, 'SKILL.md');
   writeFileSync(skillMdPath, buildPersonalSkillMd(spec, skillName));
   writtenFiles.push(skillMdPath);
+
+  if (spec.hasParallel) {
+    const prosePath = join(canonicalDir, `${skillName}.prose.md`);
+    writeFileSync(prosePath, buildParallelProseMd(spec, skillName));
+    writtenFiles.push(prosePath);
+  }
 
   const symlinks = [];
   if (!opts.skipSymlinks) {
