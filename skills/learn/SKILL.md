@@ -9,9 +9,9 @@ Dual-profile browser-to-API workflow compiler. Canonical workflows live at `~/.a
 
 Profiles:
 - `personal` (default): checks `api-anything` first, compiles private steps to Tier 0 bare HTTP with a `0600` per-domain session vault, and falls back to Chrome on bot blocks.
-- `client-zero-storage`: disables `api-anything`, Tier 0 HTTP, and all disk/server session storage; emits validated browser-context ES modules for CareHub's Chrome Extension.
+- `client-zero-storage`: disables `api-anything`, Tier 0 HTTP, and all disk/server session storage. The source of truth is a `workflow.yaml`; `compile-workflow.mjs` turns it into validated browser-context ES modules for CareHub's Chrome Extension and a `graph.json` that end users see. See [references/workflow-yaml.md](references/workflow-yaml.md).
 
-In `personal` mode, speak in the person's words: steps, pages, "instantly", "I'll ask you first". Technical words stay in files. The person approves every step table, proposal, and save.
+Speak in the person's words in every profile: steps, pages, "instantly", "I'll ask you first". People see graphs and plain sentences, never code, file names, selectors or step ids. Technical words stay in files. The person approves every step table, proposal, and save.
 
 ## Branches
 
@@ -20,7 +20,7 @@ In `personal` mode, speak in the person's words: steps, pages, "instantly", "I'l
 | "watch me…" / "do X and remember how" / "save what you just did" | **record**: [references/recording.md](references/recording.md) |
 | "combine A and B" / recording repeats an existing workflow | **compose**: [references/compose.md](references/compose.md) |
 | "is there a better way" | **improve**: [references/improve.md](references/improve.md) |
-| "what does my X do" / "show me X" | **explain**: [references/explain.md](references/explain.md) |
+| "what does my X do" / "show me X" | **explain**: [references/explain.md](references/explain.md), answered as the graph in plain words |
 | After any workflow run | **retro**: [references/retro.md](references/retro.md) |
 
 ## Flow (record)
@@ -28,11 +28,11 @@ In `personal` mode, speak in the person's words: steps, pages, "instantly", "I'l
 1. **Check catalog & set up.** In `personal` mode, run `npx -y api-anything search <site/task>` first. If catalog ops cover the entire task, skip Steps 2–3 and go straight to Step 4. Otherwise follow [references/recording.md](references/recording.md) § Setup. Done when catalog ops cover the task or Chrome is attached.
 2. **Record.** Follow [references/recording.md](references/recording.md) for the mode. Record two samples with distinct inputs (`example1`, `example2`) into separate `sample-1/` and `sample-2/` trace folders when the task takes parameters, or one sample when parameterless. Done when each trace folder holds `.network` files and you have the step list.
 3. **Summarise & diff.** Run `node ~/.agents/skills/learn/scripts/diff-samples.mjs <sample-1> <sample-2>` (for 2 samples) or `node ~/.agents/skills/learn/scripts/trace-summary.mjs <trace-dir>` (for 1 sample); work from their redacted output alone. Done when requests and changing parameter slots are identified.
-4. **Compile each step.** Follow [references/compiling.md](references/compiling.md). Done when every step has a rung, a check, and—for Rung 0b/1 steps—a fallback (or pause gate in `client-zero-storage`).
+4. **Compile each step.** Follow [references/compiling.md](references/compiling.md). Done when every step has a rung, a check, and—for Rung 0b/1 steps—a fallback (or pause gate in `client-zero-storage`). In `client-zero-storage`, write the steps into `workflow.yaml` first, with a gate before every step that cannot be undone.
 5. **Look for better ways.** In `personal` mode, follow [references/improve.md](references/improve.md). Done when you hold up to three proposals or one line saying the recording is already best.
 6. **Retro before saving.** Follow [references/retro.md](references/retro.md) § Before saving. Done when the person approves the step table and each proposal.
-7. **Package & validate.** Follow [references/workflow-package.md](references/workflow-package.md) using `package-workflow.mjs`. Done when the skill (with dual symlinks) or validated zero-storage bundle is written.
-8. **Verify & clean up.** In `personal` mode, run two live checks with different inputs (confirming one real save if mutating), delete trace folders, and tell the person the workflow name and trigger phrase. In `client-zero-storage`, verify `validate-zero-storage.mjs` passes on the bundle, delete trace folders, and report the bundle path and manifest summary.
+7. **Package & validate.** Follow [references/workflow-package.md](references/workflow-package.md): `package-workflow.mjs` for `personal`, `compile-workflow.mjs` for `client-zero-storage`. Done when the skill (with dual symlinks) or the validated zero-storage bundle with its `graph.json` is written.
+8. **Verify & clean up.** In `personal` mode, run two live checks with different inputs (confirming one real save if mutating), delete trace folders, and tell the person the workflow name and trigger phrase. In `client-zero-storage`, verify `validate-zero-storage.mjs` passes on the bundle, delete trace folders, and report the bundle path, the graph in plain words (`compile-workflow.mjs <workflow.yaml> --explain`), and the `graph.json` path.
 
 ## Guardrails
 

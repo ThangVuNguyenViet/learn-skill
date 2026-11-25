@@ -1,0 +1,200 @@
+{
+  "name": "tiktok-shop",
+  "title": "TikTok Shop Setup",
+  "profile": "client-zero-storage",
+  "version": "1.0.0",
+  "platform": "tiktok",
+  "entryUrl": "https://partner.tiktokshop.com/",
+  "pauseGates": [
+    "login",
+    "legal",
+    "otp",
+    "authorize"
+  ],
+  "outputs": [
+    "appId",
+    "secret",
+    "serviceId"
+  ],
+  "driftFallback": {
+    "endpoint": "connections/guide/stuck",
+    "enabled": true
+  },
+  "steps": [
+    {
+      "id": "register-login",
+      "guideStepId": "register",
+      "file": "step-register-login.mjs",
+      "rung": 4,
+      "title": "Sign in to TikTok Shop Partner Center",
+      "titleI18n": {
+        "en": "Sign in to TikTok Shop Partner Center",
+        "vi": "Đăng nhập TikTok Shop Partner Center"
+      },
+      "pauseGate": "login",
+      "pausePrompt": {
+        "en": "Sign in with your main Seller Center account (not a sub-account), then click Confirm & Continue.",
+        "vi": "Đăng nhập bằng tài khoản chính Seller Center (không dùng tài khoản phụ), rồi bấm Xác nhận & Tiếp tục."
+      },
+      "targetUrl": "https://partner.tiktokshop.com/",
+      "inputs": [],
+      "outputs": [
+        "onPartnerCenter"
+      ],
+      "driftFallback": {
+        "endpoint": "connections/guide/stuck",
+        "enabled": true
+      }
+    },
+    {
+      "id": "register-category",
+      "guideStepId": "register",
+      "file": "step-register-category.mjs",
+      "rung": 4,
+      "title": "Choose Vietnam and Seller inhouse developer",
+      "titleI18n": {
+        "en": "Choose Vietnam and Seller inhouse developer",
+        "vi": "Chọn khu vực Vietnam và danh mục Seller inhouse developer"
+      },
+      "pauseGate": "legal",
+      "pausePrompt": {
+        "en": "Confirm Region = Vietnam and Business category = Seller inhouse developer / TikTok Shop Seller. These cannot be changed once submitted. Submit in the tab, then click Confirm & Continue.",
+        "vi": "Kiểm tra Khu vực = Vietnam và Danh mục = Seller inhouse developer / TikTok Shop Seller. Hai mục này không đổi được sau khi gửi. Gửi trên trang rồi bấm Xác nhận & Tiếp tục."
+      },
+      "targetUrl": "https://partner.tiktokshop.com/",
+      "inputs": [],
+      "outputs": [
+        "region",
+        "category"
+      ],
+      "driftFallback": {
+        "endpoint": "connections/guide/stuck",
+        "enabled": true
+      }
+    },
+    {
+      "id": "register-otp",
+      "guideStepId": "register",
+      "file": "step-register-otp.mjs",
+      "rung": 4,
+      "title": "Verify Seller Center code and get app key",
+      "titleI18n": {
+        "en": "Verify Seller Center code and get app key",
+        "vi": "Xác minh mã Seller Center và bấm Get app key now"
+      },
+      "pauseGate": "otp",
+      "pausePrompt": {
+        "en": "Enter the verification code sent to your Seller Center phone or email and click Get app key now, then click Confirm & Continue.",
+        "vi": "Nhập mã xác minh gửi về điện thoại hoặc email Seller Center và bấm Get app key now, rồi bấm Xác nhận & Tiếp tục."
+      },
+      "targetUrl": "https://partner.tiktokshop.com/",
+      "inputs": [],
+      "outputs": [
+        "awaitingOtp"
+      ],
+      "driftFallback": {
+        "endpoint": "connections/guide/stuck",
+        "enabled": true
+      }
+    },
+    {
+      "id": "invite",
+      "guideStepId": "invite",
+      "file": "step-invite.mjs",
+      "rung": 4,
+      "title": "Create CAREHUB role and invite CareHub email",
+      "titleI18n": {
+        "en": "Create CAREHUB role and invite CareHub email",
+        "vi": "Tạo vai trò CAREHUB và mời email CareHub"
+      },
+      "pauseGate": null,
+      "targetUrl": "https://partner.tiktokshop.com/",
+      "inputs": [
+        "carehub-email"
+      ],
+      "outputs": [
+        "roleName",
+        "invitedEmail"
+      ],
+      "driftFallback": {
+        "endpoint": "connections/guide/stuck",
+        "enabled": true
+      }
+    },
+    {
+      "id": "app",
+      "guideStepId": "app",
+      "file": "step-app.mjs",
+      "rung": 4,
+      "title": "Create CAREHUB app and enable required scopes",
+      "titleI18n": {
+        "en": "Create CAREHUB app and enable required scopes",
+        "vi": "Tạo ứng dụng CAREHUB và bật các quyền cần thiết"
+      },
+      "pauseGate": "legal",
+      "pausePrompt": {
+        "en": "Review the app settings (Vietnam, Local sellers, Redirect URL, 7 scopes), click Create / Publish, and reveal App secret on the app page, then click Confirm & Continue.",
+        "vi": "Kiểm tra thông tin ứng dụng (Vietnam, Local sellers, Redirect URL, 7 quyền), bấm Create / Publish và mở hiển thị App secret trên trang ứng dụng, rồi bấm Xác nhận & Tiếp tục."
+      },
+      "targetUrl": "https://partner.tiktokshop.com/",
+      "inputs": [
+        "tiktok-redirect-url"
+      ],
+      "outputs": [
+        "enabledScopes"
+      ],
+      "driftFallback": {
+        "endpoint": "connections/guide/stuck",
+        "enabled": true
+      }
+    },
+    {
+      "id": "app-keys",
+      "guideStepId": "app",
+      "file": "step-app-keys.mjs",
+      "rung": 4,
+      "title": "Read App key, App secret, and Service ID",
+      "titleI18n": {
+        "en": "Read App key, App secret, and Service ID",
+        "vi": "Đọc App key, App secret và Service ID"
+      },
+      "pauseGate": null,
+      "targetUrl": "https://partner.tiktokshop.com/",
+      "inputs": [],
+      "outputs": [
+        "appId",
+        "secret",
+        "serviceId"
+      ],
+      "driftFallback": {
+        "endpoint": "connections/guide/stuck",
+        "enabled": true
+      }
+    },
+    {
+      "id": "authorize",
+      "guideStepId": "authorize",
+      "file": "step-authorize.mjs",
+      "rung": 4,
+      "title": "Authorize shop in TikTok Shop",
+      "titleI18n": {
+        "en": "Authorize shop in TikTok Shop",
+        "vi": "Ủy quyền shop trên TikTok Shop"
+      },
+      "pauseGate": "authorize",
+      "pausePrompt": {
+        "en": "Choose Asia seller -> Vietnam, sign in to Seller Center, pick the longest period, tick the agreement, and click Authorize, then click Confirm & Continue.",
+        "vi": "Chọn Asia seller -> Vietnam, đăng nhập Seller Center, chọn thời hạn lâu nhất, tích đồng ý và bấm Ủy quyền, rồi bấm Xác nhận & Tiếp tục."
+      },
+      "targetUrl": "https://services.tiktokshop.com/",
+      "inputs": [],
+      "outputs": [
+        "readyToAuthorize"
+      ],
+      "driftFallback": {
+        "endpoint": "connections/guide/stuck",
+        "enabled": true
+      }
+    }
+  ]
+}

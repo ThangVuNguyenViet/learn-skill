@@ -6,7 +6,7 @@ Sequential workflows compile to a thin `SKILL.md` and modular `scripts/step-*.mj
 
 ```
 ~/.agents/skills/do-<workflow>/
-├── SKILL.md                        # trigger phrases, parameters, Mermaid graph, step order, approval gates
+├── SKILL.md                        # trigger phrases, parameters, graph, step order, approval gates
 ├── do-<workflow>.prose.md          # emitted only when spec.hasParallel is true
 └── scripts/
     ├── step-<id>.mjs               # Tier 0 HTTP (tier: 0), Rung 2 code (tier: 2), or Rung 1/4 browser step
@@ -37,11 +37,18 @@ Rules for generated `SKILL.md`:
 
 ## `client-zero-storage` extension bundle layout
 
-For CareHub's Companion Chrome Extension (`--profile=client-zero-storage`), `package-workflow.mjs` emits a self-contained bundle (default `~/.learn-skill/bundles/<workflow>/` or `--out-dir <dir>`):
+For CareHub's Companion Chrome Extension (`--profile=client-zero-storage`), write `workflow.yaml` first and compile it (see [workflow-yaml.md](workflow-yaml.md)):
+
+```bash
+node ~/.agents/skills/learn/scripts/compile-workflow.mjs <workflow.yaml> --out <bundle-dir>
+```
+
+The bundle gains a `graph.json` for CareHub to draw (schema in [graph-schema.md](graph-schema.md)). The older spec-JSON route below still works for a bundle with no graph; `package-workflow.mjs` emits a self-contained bundle (default `~/.learn-skill/bundles/<workflow>/` or `--out-dir <dir>`):
 
 ```
 <bundle-dir>/
-├── workflow.json                   # step order, pauseGates (login/otp/authorize), outputs, driftFallback
+├── workflow.json                   # step order, pauseGates (login/otp/legal/authorize), outputs, driftFallback
+├── graph.json                      # compile-workflow.mjs only: the graph people see
 └── step-<id>.mjs                   # pure browser-context ES modules exporting async function run(ctx)
 ```
 

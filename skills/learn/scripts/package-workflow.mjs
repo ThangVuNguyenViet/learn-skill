@@ -48,12 +48,9 @@ function ensureSymlink(target, linkPath) {
 
 function rungLabel(rung) {
   const r = String(rung ?? '1');
-  if (r === '0a') return 'api-anything';
-  if (r === '0b' || r === '0') return 'Tier 0 HTTP';
-  if (r === '1') return 'In-page request';
-  if (r === '2') return 'Plain code';
-  if (r === '3') return 'AI judgment';
-  return 'Click fallback';
+  if (r === '3') return 'AI check';
+  if (r === '4') return 'clicks in Chrome';
+  return 'instant';
 }
 
 function buildMermaidGraph(steps = []) {

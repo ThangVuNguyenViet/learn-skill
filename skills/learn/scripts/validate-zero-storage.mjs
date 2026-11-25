@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const FORBIDDEN_OUTPUT_KEY = /^(cookie|cookies|session|session[-_]?token|storage[-_]?state|refresh[-_]?token|access[-_]?token|jwt|csrf|xsrf|bearer)$/i;
+export const FORBIDDEN_OUTPUT_KEY = /^(cookie|cookies|session|session[-_]?token|storage[-_]?state|refresh[-_]?token|access[-_]?token|jwt|csrf|xsrf|bearer)$/i;
 
 const NODE_BUILTIN_SPEC = '(?:node:[a-z0-9_/-]+|(?:fs(?:/promises)?|path|os|child_process|http|https|net|crypto|vm|url|util|stream|buffer|events|worker_threads))';
 

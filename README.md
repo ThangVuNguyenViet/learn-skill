@@ -44,7 +44,7 @@ Prerequisites: **Node.js >= 20**, **Google Chrome**, and the [Playwright Extensi
 | "save what you just did" | Replays a past session's browser steps and learns them |
 | "combine my A and B workflows" | Builds a workflow reusing both `do-a` and `do-b` step scripts |
 | "is there a better way to do this" | Researched suggestions; you pick |
-| "what does my X do" | Shows the workflow's graph, steps, and recent run log |
+| "what does my X do" | Describes the workflow's graph in plain words (never code), with its steps and recent run log |
 
 ## Limits
 
@@ -52,6 +52,7 @@ Prerequisites: **Node.js >= 20**, **Google Chrome**, and the [Playwright Extensi
 - In your own Chrome, only tabs in the *Playwright* tab group are recorded. Links opened from those tabs join it; drag any other tab into the group before using it.
 - Steps protected by signed requests, captchas, or file pickers stay as clicks.
 - `client-zero-storage` never writes cookies, tokens, or session vaults to disk.
+- `client-zero-storage` workflows are written as `workflow.yaml` and compiled with `compile-workflow.mjs` into the extension bundle plus a `graph.json` for CareHub to draw ([schema](skills/learn/references/graph-schema.md)).
 
 ## Development & tests
 

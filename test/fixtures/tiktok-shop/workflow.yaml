@@ -1,0 +1,88 @@
+# TikTok Shop setup for CareHub. Source of truth: compile with compile-workflow.mjs.
+id: tiktok-shop
+title: {vi: "Thiết lập TikTok Shop", en: "TikTok Shop Setup"}
+version: "1.0.0"
+platform: tiktok
+entry: https://partner.tiktokshop.com/
+stuckHelp: connections/guide/stuck
+outputs: [appId, secret, serviceId]
+steps:
+  - id: register-login
+    guide: register
+    kind: navigate
+    title: {vi: "Đăng nhập TikTok Shop Partner Center", en: "Sign in to TikTok Shop Partner Center"}
+    gate:
+      reason: login
+      prompt:
+        vi: "Đăng nhập bằng tài khoản chính Seller Center (không dùng tài khoản phụ), rồi bấm Xác nhận & Tiếp tục."
+        en: "Sign in with your main Seller Center account (not a sub-account), then click Confirm & Continue."
+    outputs: [onPartnerCenter]
+    expects: {host: tiktokshop.com}
+    module: modules/register-login.mjs
+  - id: register-category
+    guide: register
+    kind: click
+    title: {vi: "Chọn khu vực Vietnam và danh mục Seller inhouse developer", en: "Choose Vietnam and Seller inhouse developer"}
+    gate:
+      reason: legal-choice
+      prompt:
+        vi: "Kiểm tra Khu vực = Vietnam và Danh mục = Seller inhouse developer / TikTok Shop Seller. Hai mục này không đổi được sau khi gửi. Gửi trên trang rồi bấm Xác nhận & Tiếp tục."
+        en: "Confirm Region = Vietnam and Business category = Seller inhouse developer / TikTok Shop Seller. These cannot be changed once submitted. Submit in the tab, then click Confirm & Continue."
+    irreversible: true
+    outputs: [region, category]
+    expects: {host: tiktokshop.com}
+    module: modules/register-category.mjs
+  - id: register-otp
+    guide: register
+    kind: pause
+    title: {vi: "Xác minh mã Seller Center và bấm Get app key now", en: "Verify Seller Center code and get app key"}
+    gate:
+      reason: otp
+      prompt:
+        vi: "Nhập mã xác minh gửi về điện thoại hoặc email Seller Center và bấm Get app key now, rồi bấm Xác nhận & Tiếp tục."
+        en: "Enter the verification code sent to your Seller Center phone or email and click Get app key now, then click Confirm & Continue."
+    outputs: [awaitingOtp]
+    expects: {host: tiktokshop.com}
+  - id: invite
+    guide: invite
+    kind: fill
+    title: {vi: "Tạo vai trò CAREHUB và mời email CareHub", en: "Create CAREHUB role and invite CareHub email"}
+    inputs: [carehub-email]
+    outputs: [roleName, invitedEmail]
+    expects: {host: tiktokshop.com}
+    module: modules/invite.mjs
+  - id: app
+    guide: app
+    kind: fill
+    title: {vi: "Tạo ứng dụng CAREHUB và bật các quyền cần thiết", en: "Create CAREHUB app and enable required scopes"}
+    gate:
+      reason: legal-choice
+      prompt:
+        vi: "Kiểm tra thông tin ứng dụng (Vietnam, Local sellers, Redirect URL, 7 quyền), bấm Create / Publish và mở hiển thị App secret trên trang ứng dụng, rồi bấm Xác nhận & Tiếp tục."
+        en: "Review the app settings (Vietnam, Local sellers, Redirect URL, 7 scopes), click Create / Publish, and reveal App secret on the app page, then click Confirm & Continue."
+    irreversible: true
+    inputs: [tiktok-redirect-url]
+    outputs: [enabledScopes]
+    expects: {host: tiktokshop.com}
+    module: modules/app.mjs
+  - id: app-keys
+    guide: app
+    kind: read
+    title: {vi: "Đọc App key, App secret và Service ID", en: "Read App key, App secret, and Service ID"}
+    outputs: [appId, secret, serviceId]
+    expects: {host: tiktokshop.com}
+    module: modules/app-keys.mjs
+  - id: authorize
+    guide: authorize
+    kind: navigate
+    title: {vi: "Ủy quyền shop trên TikTok Shop", en: "Authorize shop in TikTok Shop"}
+    gate:
+      reason: authorize
+      prompt:
+        vi: "Chọn Asia seller -> Vietnam, đăng nhập Seller Center, chọn thời hạn lâu nhất, tích đồng ý và bấm Ủy quyền, rồi bấm Xác nhận & Tiếp tục."
+        en: "Choose Asia seller -> Vietnam, sign in to Seller Center, pick the longest period, tick the agreement, and click Authorize, then click Confirm & Continue."
+    irreversible: true
+    url: https://services.tiktokshop.com/
+    outputs: [readyToAuthorize]
+    expects: {host: tiktokshop.com}
+    module: modules/authorize.mjs

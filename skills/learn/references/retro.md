@@ -6,7 +6,7 @@ Read the run's primary evidence, list candidates by category, and rank by impact
 
 Show, then wait for approval:
 
-1. **The graph.** Draw the steps as a picture (an inline visual where the app supports one; otherwise Mermaid). One box per step, coloured by how it will run: instant (Rungs 0a, 0b, 1, 2), AI check (3), clicks in Chrome (4). Mark steps that change data (or human pause gates in `client-zero-storage`).
+1. **The graph.** Draw the steps as a picture (an inline visual where the app supports one; otherwise Mermaid, or for `client-zero-storage` the `--explain` output of `compile-workflow.mjs`). Use only plain-word labels: no file names, step ids or code. One box per step, coloured by how it will run: instant (Rungs 0a, 0b, 1, 2), AI check (3), clicks in Chrome (4). Mark steps that change data (or human pause gates in `client-zero-storage`).
 2. **The step table.**
 
    | Step | Before | From now on |

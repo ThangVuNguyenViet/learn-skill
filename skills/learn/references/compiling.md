@@ -36,7 +36,7 @@ export async function run(ctx) {
 ```
 
 - Use only standard DOM/`fetch` APIs and injected non-secret values from `ctx`.
-- Declare `pauseGate` (`"login"`, `"otp"`, `"authorize"`, or `null`) and `driftFallback` (`{ endpoint: "connections/guide/stuck", enabled: true }`) in the workflow spec.
+- Declare the gate (`login`, `otp`, `legal-choice`, `authorize`, or none) and the stuck-help endpoint in `workflow.yaml`; the compiler writes `pauseGate` and `driftFallback` into `workflow.json` ([workflow-yaml.md](workflow-yaml.md)). Mark each step that cannot be undone `irreversible: true`; the compiler refuses it without a gate.
 - Return only official App Key / Secret / OAuth callback fields (`appId`, `appSecret`, `oauthCode`); never read or export `document.cookie`, `chrome.cookies`, `localStorage`, or `sessionStorage`.
 
 ## Tier 0 bare HTTP & session recovery (`personal` only)
