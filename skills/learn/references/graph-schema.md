@@ -9,7 +9,7 @@
   "title": { "vi": "Thiết lập TikTok Shop", "en": "TikTok Shop Setup" },
   "start": "register-login",
   "nodes": [
-    { "id": "register-login", "label": { "vi": "Đăng nhập TikTok Shop Partner Center", "en": "Sign in to TikTok Shop Partner Center" }, "kind": "navigate", "gate": "login" }
+    { "id": "register-login", "label": { "vi": "Đăng nhập TikTok Shop Partner Center", "en": "Sign in to TikTok Shop Partner Center" }, "kind": "navigate", "guideStepId": "register", "gate": "login" }
   ],
   "edges": [
     { "from": "register-login", "to": "register-category" },
@@ -25,6 +25,7 @@
 | `start` | Id of the first node. Every node is reachable from it. |
 | `nodes[].id` | Step id, the same id `workflow.json` uses. Use it to find a node and highlight the current step. Never show it. |
 | `nodes[].label` | `{ vi, en }` text to draw in the node. |
+| `nodes[].guideStepId` | Required. The CareHub setup step id the node belongs to; the same value `workflow.json` carries. Group nodes by it and map the runner's progress onto the setup guide. Never show it. |
 | `nodes[].kind` | `navigate`, `fill`, `click`, `read` or `pause`. Choose an icon from it. |
 | `nodes[].gate` | Present when the person acts here: `login`, `otp`, `legal-choice` or `authorize`. Draw the node as "your turn". |
 | `edges[]` | `from` and `to` are node ids. An edge with `label` is one branch of a choice; show its `{ vi, en }` text on the line. |

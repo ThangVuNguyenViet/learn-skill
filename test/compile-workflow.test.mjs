@@ -28,11 +28,13 @@ stuckHelp: connections/guide/stuck
 outputs: [appId]
 ${top}steps:
   - id: sign-in
+    guide: sign-in
     kind: pause
     title: {vi: "Đăng nhập", en: "Sign in"}
     gate: {reason: login, prompt: {vi: "Đăng nhập rồi tiếp tục", en: "Sign in, then continue"}}
 ${extraStep}`;
 const open = (id, extra = '') => `  - id: ${id}
+    guide: ${id}
     kind: navigate
     title: {vi: "Mở trang", en: "Open the page"}
 ${extra}`;
@@ -68,7 +70,7 @@ test('compiled bundle passes validate-zero-storage and carries graph.json, never
     const graph = JSON.parse(readFileSync(join(dir, 'graph.json'), 'utf8'));
     assert.equal(graph.nodes.length, 7);
     assert.equal(graph.edges.length, 6);
-    assert.deepEqual(graph.nodes[0], { id: 'register-login', label: { vi: 'Đăng nhập TikTok Shop Partner Center', en: 'Sign in to TikTok Shop Partner Center' }, kind: 'navigate', gate: 'login' });
+    assert.deepEqual(graph.nodes[0], { id: 'register-login', label: { vi: 'Đăng nhập TikTok Shop Partner Center', en: 'Sign in to TikTok Shop Partner Center' }, kind: 'navigate', guideStepId: 'register', gate: 'login' });
     const labels = JSON.stringify(graph.nodes.map((n) => n.label)) + readFileSync(join(dir, 'graph.mmd'), 'utf8');
     assert.doesNotMatch(labels, /\.mjs|step-|=>|querySelector|document\./);
   } finally {
@@ -137,17 +139,20 @@ test('validator rejects an irreversible step with no pause gate before it', () =
 
 test('a branch that skips the gate before an irreversible step is rejected', () => {
   const text = base(`  - id: choose
+    guide: choose
     kind: navigate
     title: {vi: "Chọn", en: "Choose"}
     branches:
       - {when: {vi: "Có tài khoản", en: "Has an account"}, to: delete-it}
       - {when: {vi: "Chưa có", en: "No account"}, to: sign-up}
   - id: sign-up
+    guide: sign-up
     kind: pause
     title: {vi: "Đăng ký", en: "Sign up"}
     gate: {reason: otp, prompt: {vi: "Nhập mã", en: "Enter the code"}}
     next: delete-it
   - id: delete-it
+    guide: delete-it
     kind: navigate
     irreversible: true
     title: {vi: "Xóa", en: "Delete"}
@@ -193,15 +198,18 @@ test('fill, click and read steps need a module; modules must stay inside the fol
 
 test('a branching workflow keeps its edges in graph.json and next/branches in workflow.json', () => {
   const r = compile(base(`  - id: choose
+    guide: choose
     kind: navigate
     title: {vi: "Chọn", en: "Choose"}
     branches:
       - {when: {vi: "Có tài khoản", en: "Has an account"}, to: sign-up}
       - {when: {vi: "Chưa có", en: "No account"}, to: finish}
   - id: sign-up
+    guide: sign-up
     kind: navigate
     title: {vi: "Đăng ký", en: "Sign up"}
   - id: finish
+    guide: finish
     kind: navigate
     title: {vi: "Xong", en: "Finish"}
 `));
@@ -210,6 +218,23 @@ test('a branching workflow keeps its edges in graph.json and next/branches in wo
   assert.deepEqual(r.workflow.steps[1].branches, [{ to: 'sign-up' }, { to: 'finish' }]);
   assert.match(toMermaid(r.graph), /-->\|"No account"\|/);
   assert.match(describeGraph(r.graph), /Then: Has an account \(go to step 3\); No account \(go to step 4\)\./);
+});
+
+test('a step without guide is rejected, and a graph node without guideStepId fails the bundle check', () => {
+  const r = compile(base().replace('    guide: sign-in\n', ''));
+  assert.equal(r.ok, false);
+  assert.ok(rules(r).includes('schema'));
+  const ok = compile();
+  const dir = tmp();
+  try {
+    writeBundle(ok, dir);
+    const p = join(dir, 'graph.json');
+    const g = JSON.parse(readFileSync(p, 'utf8'));
+    assert.ok(g.nodes.every((n) => typeof n.guideStepId === 'string'));
+    delete g.nodes[0].guideStepId;
+    writeFileSync(p, JSON.stringify(g));
+    assert.ok(validateZeroStorageBundle(dir).violations.some((v) => v.rule === 'missing-guide-step-id'));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('personal-mode graph labels use plain words, not rung or tier names', async () => {

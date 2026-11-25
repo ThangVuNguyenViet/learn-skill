@@ -22,7 +22,7 @@ stuckHelp: connections/guide/stuck    # stuck-help endpoint for page drift
 outputs: [appId, secret, serviceId]   # official keys only
 steps:
   - id: register-login                # unique; internal, never shown
-    guide: register                   # optional: CareHub guide step this belongs to
+    guide: register                   # required: CareHub setup step this belongs to
     kind: navigate                    # navigate | fill | click | read | pause
     title: {vi: "...", en: "..."}     # the label people see
     gate:                             # the person acts here

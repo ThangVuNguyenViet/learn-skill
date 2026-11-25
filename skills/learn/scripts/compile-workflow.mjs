@@ -28,7 +28,7 @@ function generatedModule(step, entryUrl) {
 
 function manifestStep(step, doc) {
   const out = { id: step.id };
-  if (step.guide) out.guideStepId = step.guide;
+  out.guideStepId = step.guide;
   out.file = `step-${step.id}.mjs`;
   out.rung = step.rung ?? DEFAULT_RUNG;
   out.title = step.title.en;
@@ -51,7 +51,7 @@ function buildGraph(doc, edges) {
     title: { vi: doc.title.vi, en: doc.title.en },
     start: doc.steps[0].id,
     nodes: doc.steps.map((s) => {
-      const node = { id: s.id, label: { vi: s.title.vi, en: s.title.en }, kind: s.kind };
+      const node = { id: s.id, label: { vi: s.title.vi, en: s.title.en }, kind: s.kind, guideStepId: s.guide };
       if (s.gate) node.gate = s.gate.reason;
       return node;
     }),

@@ -131,7 +131,7 @@ export function validateWorkflowSpec(doc) {
     if (!ID.test(String(step.id ?? ''))) err('schema', `${p}.id`, 'step id must be lowercase words joined by hyphens');
     else if (ids.has(step.id)) err('duplicate-id', `${p}.id`, `Duplicate step id "${step.id}"`);
     else ids.add(step.id);
-    if (step.guide != null && !ID.test(String(step.guide))) err('schema', `${p}.guide`, 'guide must be lowercase words joined by hyphens');
+    if (!ID.test(String(step.guide ?? ''))) err('schema', `${p}.guide`, 'guide is required: the CareHub setup step id, lowercase words joined by hyphens');
     i18n(step.title, `${p}.title`);
     if (!KINDS.includes(step.kind)) err('schema', `${p}.kind`, `kind must be one of ${KINDS.join(', ')}`);
     if (step.url != null && !/^https:\/\/[^\s/]+(?:\/\S*)?$/.test(String(step.url))) err('schema', `${p}.url`, 'url must be an https URL');

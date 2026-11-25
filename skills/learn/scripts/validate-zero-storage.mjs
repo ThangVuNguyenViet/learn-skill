@@ -99,6 +99,20 @@ export function validateZeroStorageBundle(bundleDir) {
     }
   }
 
+  const graphPath = join(absDir, 'graph.json');
+  if (existsSync(graphPath)) {
+    try {
+      const graph = JSON.parse(readFileSync(graphPath, 'utf8'));
+      for (const node of graph.nodes ?? []) {
+        if (typeof node.guideStepId !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(node.guideStepId)) {
+          violations.push({ rule: 'missing-guide-step-id', file: 'graph.json', message: `Node "${node.id}" needs a guideStepId (the CareHub setup step id)` });
+        }
+      }
+    } catch (err) {
+      violations.push({ rule: 'invalid-graph', file: 'graph.json', message: `Invalid JSON in graph.json: ${err.message}` });
+    }
+  }
+
   const entries = readdirSync(absDir, { withFileTypes: true });
   for (const entry of entries) {
     if (!entry.isFile()) continue;
