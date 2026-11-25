@@ -34,4 +34,5 @@ Rendering rules for CareHub:
 - Highlight the current step by matching the runner's current step id to `nodes[].id`. Steps before it in graph order are done.
 - A workflow may branch and may contain a loop. Do not assume the graph is a straight line.
 - `gate` values map to the manifest's `pauseGate` as `legal-choice` to `legal`; the other three are identical.
+- A step in `workflow.json` may carry `next` (a step id, or null to end) or `branches` (`[{ "to": "<step id>" }]`, in the same order as the graph's labelled edges). Without either, the next step in list order runs. The extension must follow them; the graph and the manifest describe the same flow.
 - Mermaid text (`graph.mmd`, written with `--mermaid`) is for documentation only. Render from `graph.json`.

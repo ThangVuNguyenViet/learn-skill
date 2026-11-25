@@ -47,6 +47,12 @@ steps:
     guide: invite
     kind: fill
     title: {vi: "Tạo vai trò CAREHUB và mời email CareHub", en: "Create CAREHUB role and invite CareHub email"}
+    gate:
+      reason: legal-choice
+      prompt:
+        vi: "Kiểm tra vai trò CAREHUB và email CareHub được mời, rồi gửi lời mời trên trang, sau đó bấm Xác nhận & Tiếp tục."
+        en: "Check the CAREHUB role and the CareHub email being invited, send the invitation in the tab, then click Confirm & Continue."
+    irreversible: true
     inputs: [carehub-email]
     outputs: [roleName, invitedEmail]
     expects: {host: tiktokshop.com}

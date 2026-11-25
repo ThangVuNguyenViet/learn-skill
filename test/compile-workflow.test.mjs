@@ -38,11 +38,23 @@ const open = (id, extra = '') => `  - id: ${id}
 ${extra}`;
 const rules = (r) => r.errors.map((e) => e.rule);
 
-test('TikTok Shop yaml compiles to a workflow.json byte-identical to the shipped one', () => {
+test('TikTok Shop yaml compiles to the shipped workflow.json, plus the one intended change: a gate on the invite step', () => {
   const r = compile();
   assert.equal(r.ok, true, JSON.stringify(r.errors));
-  const expected = readFileSync(join(FIXTURE, 'expected', 'workflow.json'), 'utf8');
-  assert.equal(JSON.stringify(r.workflow, null, 2) + '\n', expected);
+  const shipped = JSON.parse(readFileSync(join(FIXTURE, 'expected', 'workflow.json'), 'utf8'));
+  const invite = r.workflow.steps.find((s) => s.id === 'invite');
+  assert.equal(invite.pauseGate, 'legal');
+  assert.match(invite.pausePrompt.en, /send the invitation/);
+  // Apply the same change to the shipped manifest: everything else must match byte for byte.
+  const patched = structuredClone(shipped);
+  const target = patched.steps.find((s) => s.id === 'invite');
+  const { id, guideStepId, file, rung, title, titleI18n, targetUrl, ...rest } = target;
+  target.pauseGate = invite.pauseGate;
+  target.pausePrompt = invite.pausePrompt;
+  const ordered = {};
+  for (const k of Object.keys(invite)) ordered[k] = target[k];
+  patched.steps[patched.steps.indexOf(target)] = ordered;
+  assert.equal(JSON.stringify(r.workflow, null, 2), JSON.stringify(patched, null, 2));
 });
 
 test('compiled bundle passes validate-zero-storage and carries graph.json, never code, in labels', () => {
