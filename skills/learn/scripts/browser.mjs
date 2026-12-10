@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 // Start, stop, or capture domain session state for a workflow's Playwright CLI session.
-// Usage: node browser.mjs <workflow> start [start-url] | stop | save-session <origin> [--profile=personal|client-zero-storage]
+// Usage: node browser.mjs <workflow> start [start-url] | stop | save-session <origin> [--profile=personal|client-zero-storage] [--chrome-profile=<dir or name>]
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { profileSlug, resolveChromeProfile } from './chrome-profiles.mjs';
 
 const { values, positionals } = parseArgs({
   options: {
     profile: { type: 'string', default: 'personal' },
+    'chrome-profile': { type: 'string' },
   },
   allowPositionals: true,
 });
@@ -51,9 +53,25 @@ chmodSync(runsDir, 0o700);
 mkdirSync(runDir, { recursive: true, mode: 0o700 });
 chmodSync(runDir, 0o700);
 
+// Chrome profile: the connect page must open in the profile that has the extension, and the
+// extension's token is per profile. Own-window fallback does not need one.
+let chromeProfile;
+if (action === 'start') {
+  const resolved = resolveChromeProfile({ explicit: values['chrome-profile'], learnHome });
+  if (resolved.error === 'CHROME_PROFILE_REQUIRED' || resolved.error === 'CHROME_PROFILE_NOT_FOUND') {
+    console.error(JSON.stringify({ ok: false, status: resolved.error, code: resolved.error, message: resolved.message, profiles: resolved.profiles }));
+    process.exit(2);
+  }
+  chromeProfile = resolved.profile; // undefined when the extension is missing: falls back to own-window
+  if (chromeProfile) process.env.PLAYWRIGHT_MCP_PROFILE_DIR_NAME = chromeProfile.dir;
+}
+
 const tokenFile = join(learnHome, '.extension-token');
+const profileTokenFile = chromeProfile ? join(learnHome, `.extension-token.${profileSlug(chromeProfile.dir)}`) : null;
 const legacyTokenFile = join(process.env.HOME || homedir(), '.claude', 'workflow-runs', '.extension-token');
-if (existsSync(tokenFile)) {
+if (profileTokenFile && existsSync(profileTokenFile)) {
+  process.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN = readFileSync(profileTokenFile, 'utf8').trim();
+} else if (existsSync(tokenFile)) {
   process.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN = readFileSync(tokenFile, 'utf8').trim();
 } else if (existsSync(legacyTokenFile)) {
   process.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN = readFileSync(legacyTokenFile, 'utf8').trim();
@@ -114,7 +132,7 @@ try {
     timeout: 60000,
   });
   if (target) pw('goto', target);
-  console.log('attached');
+  console.log(chromeProfile ? `attached (Chrome profile: ${chromeProfile.name})` : 'attached');
 } catch {
   pw('open', '--headed', '--persistent', '--profile', join(runDir, 'profile'), ...(target ? [target] : []));
   console.log('own-window');

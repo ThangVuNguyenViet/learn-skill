@@ -11,6 +11,8 @@ Profiles:
 - `personal` (default): checks `api-anything` first, compiles private steps to Tier 0 bare HTTP with a `0600` per-domain session vault, and falls back to Chrome on bot blocks.
 - `client-zero-storage`: disables `api-anything`, Tier 0 HTTP, and all disk/server session storage. The source of truth is a `workflow.yaml`; `compile-workflow.mjs` turns it into validated browser-context ES modules for CareHub's Chrome Extension and a `graph.json` that end users see. See [references/workflow-yaml.md](references/workflow-yaml.md).
 
+Chrome profile awareness: the person may have several Chrome profiles (work, personal). Recording attaches to one of them, picked with `scripts/chrome-profiles.mjs` and `--chrome-profile` (see [references/recording.md](references/recording.md) § Setup); the extension token is stored per profile.
+
 Speak in the person's words in every profile: steps, pages, "instantly", "I'll ask you first". People see graphs and plain sentences, never code, file names, selectors or step ids. Technical words stay in files. The person approves every step table, proposal, and save.
 
 ## Branches
