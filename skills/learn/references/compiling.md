@@ -6,7 +6,7 @@ For each recorded step, match the requests it caused using `diff-samples.mjs` (a
 
 | Rung | When it fits | What you write |
 |---|---|---|
-| 0a. Catalog delegation | Public read matched in `api-anything` at intake or compile time. | `npx -y api-anything call <site> <op> ...` |
+| 0a. Catalog delegation | Public read matched in `api-anything` at intake or compile time. | `npx -y api-anything@0.7.0 call <site> <op> ...` |
 | 0b. Tier 0 bare HTTP | Authenticated or custom HTTP step whose inputs, headers, and CSRF source are known. | `scripts/step-<id>.mjs` exporting `{ tier: 0, origin, auth?, csrf?, dynamicHeaders?, refreshRecipe?, request(inputs), parse?, check? }` |
 | 1. In-page request | Tier 0 hits TLS/bot checks (`403`), or the request relies on live page state. | `scripts/step-<id>.browser.mjs` exporting `default async (page, inputs) => ...` |
 | 2. Plain code | Deterministic decision or transform: filter, compare, format, total. | `scripts/step-<id>.mjs` exporting `tier = 2` and `async function run(inputs)` |

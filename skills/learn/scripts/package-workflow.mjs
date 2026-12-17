@@ -83,7 +83,7 @@ function buildParallelProseMd(spec, skillName) {
   const branchLines = steps.map((step) => {
     const r = String(step.rung ?? '1');
     if (r === '0a') {
-      return `  call ${step.id} # npx -y api-anything call ${step.site} ${step.op}`;
+      return `  call ${step.id} # npx -y api-anything@0.7.0 call ${step.site} ${step.op}`;
     }
     if (r === '3') {
       return `  call ${step.id} # inline judgment`;
@@ -142,7 +142,7 @@ function buildPersonalSkillMd(spec, skillName) {
     }
     const r = String(step.rung ?? '1');
     if (r === '0a') {
-      lines.push(`- Run \`npx -y api-anything call ${step.site} ${step.op}${step.argsTemplate ? ' ' + step.argsTemplate : ''}\`.`);
+      lines.push(`- Run \`npx -y api-anything@0.7.0 call ${step.site} ${step.op}${step.argsTemplate ? ' ' + step.argsTemplate : ''}\`.`);
     } else if (r === '3') {
       lines.push(`- Inline judgment: ${step.prompt || step.description || 'Evaluate the previous step output.'}`);
     } else {

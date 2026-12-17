@@ -7,7 +7,7 @@
 Before launching Playwright recording in `personal` mode, query the shared catalog:
 
 ```bash
-npx -y api-anything search "<site or task>"
+npx -y api-anything@0.7.0 search "<site or task>"
 ```
 
 If matching operations cover the whole task, skip recording and compile them directly as Rung 0a steps. If they cover part of the task, blend them with recorded private steps in the same workflow. Skip this step in `--profile=client-zero-storage`.

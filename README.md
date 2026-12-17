@@ -2,7 +2,7 @@
 
 A cross-harness skill for **Pi** and **Claude Code** that learns a browser task from example runs, compiles each step to the fastest reliable tier, and packages it as a reusable workflow.
 
-Show the agent a task in Chrome ("watch me"), ask it to do the task ("do X and remember how"), or compile a zero-storage browser bundle (`--profile=client-zero-storage`). `/learn` checks [`api-anything`](https://github.com/anthropics/api-anything) (a community CLI catalog of public site API operations) first for public reads, diffs two recorded samples deterministically to find parameters, runs private authenticated steps as Tier 0 bare HTTP backed by a `0600` per-domain session vault, and falls back to Chrome automatically when bot checks block bare HTTP.
+Show the agent a task in Chrome ("watch me"), ask it to do the task ("do X and remember how"), or compile a zero-storage browser bundle (`--profile=client-zero-storage`). `/learn` checks [`api-anything`](https://github.com/goodnight000/api-anything) (a community CLI catalog of public site API operations, by one outside maintainer; pinned to 0.7.0) first for public reads, diffs two recorded samples deterministically to find parameters, runs private authenticated steps as Tier 0 bare HTTP backed by a `0600` per-domain session vault, and falls back to Chrome automatically when bot checks block bare HTTP.
 
 You approve every step table, every suggestion, and every save. Nothing that saves, sends, pays, or deletes runs without asking you first.
 

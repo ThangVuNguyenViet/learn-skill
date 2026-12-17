@@ -27,7 +27,7 @@ Speak in the person's words in every profile: steps, pages, "instantly", "I'll a
 
 ## Flow (record)
 
-1. **Check catalog & set up.** In `personal` mode, run `npx -y api-anything search <site/task>` first. If catalog ops cover the entire task, skip Steps 2–3 and go straight to Step 4. Otherwise follow [references/recording.md](references/recording.md) § Setup. Done when catalog ops cover the task or Chrome is attached.
+1. **Check catalog & set up.** In `personal` mode, run `npx -y api-anything@0.7.0 search <site/task>` first. If catalog ops cover the entire task, skip Steps 2–3 and go straight to Step 4. Otherwise follow [references/recording.md](references/recording.md) § Setup. Done when catalog ops cover the task or Chrome is attached.
 2. **Record.** Follow [references/recording.md](references/recording.md) for the mode. Record two samples with distinct inputs (`example1`, `example2`) into separate `sample-1/` and `sample-2/` trace folders when the task takes parameters, or one sample when parameterless. Done when each trace folder holds `.network` files and you have the step list.
 3. **Summarise & diff.** Run `node ~/.agents/skills/learn/scripts/diff-samples.mjs <sample-1> <sample-2>` (for 2 samples) or `node ~/.agents/skills/learn/scripts/trace-summary.mjs <trace-dir>` (for 1 sample); work from their redacted output alone. Done when requests and changing parameter slots are identified.
 4. **Compile each step.** Follow [references/compiling.md](references/compiling.md). Done when every step has a rung, a check, and—for Rung 0b/1 steps—a fallback (or pause gate in `client-zero-storage`). In `client-zero-storage`, write the steps into `workflow.yaml` first, with a gate before every step that cannot be undone.
