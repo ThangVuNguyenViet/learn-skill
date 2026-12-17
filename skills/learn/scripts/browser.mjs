@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Start, stop, or capture domain session state for a workflow's Playwright CLI session.
-// Usage: node browser.mjs <workflow> start [start-url] | stop | save-session <origin> [--profile=personal|client-zero-storage] [--chrome-profile=<dir or name>]
+// Usage: node browser.mjs <workflow> start [start-url] | stop | save-session <origin> [--profile=personal|client-zero-storage] [--chrome-profile=<dir or name>] [--account=<name>]
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -12,6 +12,7 @@ const { values, positionals } = parseArgs({
   options: {
     profile: { type: 'string', default: 'personal' },
     'chrome-profile': { type: 'string' },
+    account: { type: 'string' },
   },
   allowPositionals: true,
 });
@@ -116,9 +117,9 @@ if (action === 'save-session') {
       origin: targetOrigin,
       storageState: filteredState,
       lastVerifiedAt: new Date().toISOString(),
-    }), { profile: values.profile, learnSkillHome: learnHome });
+    }), { profile: values.profile, learnSkillHome: learnHome, account: values.account });
     chmodSync(path, 0o600);
-    console.log(JSON.stringify({ ok: true, origin: targetOrigin, vaultPath: path }));
+    console.log(JSON.stringify({ ok: true, origin: targetOrigin, vaultPath: path, ...(values.account ? { account: values.account } : {}) }));
   } finally {
     if (existsSync(tmpState)) rmSync(tmpState, { force: true });
   }

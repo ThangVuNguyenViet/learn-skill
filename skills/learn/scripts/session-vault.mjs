@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -40,8 +40,32 @@ export function getOriginSlug(originOrUrl) {
   return `${scheme}-${host}`;
 }
 
+// A named account keeps its own session for the same site, so one person can hold several logins
+// (two X accounts) and switch by name. No name means the site's single default session, as before.
+export function getAccount(opts = {}) {
+  const account = opts.account ?? process.env.LEARN_SKILL_ACCOUNT;
+  if (!account) return undefined;
+  if (!/^[a-z0-9_.-]{1,40}$/i.test(account)) {
+    throw new Error(`Invalid account name "${account}" (letters, digits, _ . - only, up to 40)`);
+  }
+  return account.toLowerCase();
+}
+
 export function getVaultPath(originOrUrl, opts = {}) {
-  return join(getSessionsDir(opts), `${getOriginSlug(originOrUrl)}.json`);
+  const account = getAccount(opts);
+  return join(getSessionsDir(opts), `${getOriginSlug(originOrUrl)}${account ? `@${account}` : ''}.json`);
+}
+
+// Names of the accounts saved for a site (the default session is not listed).
+export function listVaultAccounts(originOrUrl, opts = {}) {
+  assertVaultAllowed(opts);
+  const dir = getSessionsDir(opts);
+  if (!existsSync(dir)) return [];
+  const prefix = `${getOriginSlug(originOrUrl)}@`;
+  return readdirSync(dir)
+    .filter((f) => f.startsWith(prefix) && f.endsWith('.json'))
+    .map((f) => f.slice(prefix.length, -'.json'.length))
+    .sort();
 }
 
 export function readVault(originOrUrl, opts = {}) {
@@ -64,6 +88,7 @@ export function writeVault(originOrUrl, record, opts = {}) {
   const normalized = {
     origin,
     originSlug: getOriginSlug(origin),
+    ...(getAccount(opts) ? { account: getAccount(opts) } : {}),
     storageState: {
       cookies: record?.storageState?.cookies ?? [],
       origins: record?.storageState?.origins ?? [],

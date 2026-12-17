@@ -411,9 +411,11 @@ if (isMain) {
       fallback: { type: 'string' },
       'click-fallback': { type: 'string' },
       'browser-adapter': { type: 'string' },
+      account: { type: 'string' },
     },
     allowPositionals: true,
   });
+  if (values.account) process.env.LEARN_SKILL_ACCOUNT = values.account;
   const [workflow, stepFile, inputsJson = '{}'] = positionals;
   if (!workflow || !stepFile) {
     console.error('usage: node run-step.mjs <workflow> <step.mjs> [inputs-json] [--profile=personal|client-zero-storage]');

@@ -43,6 +43,7 @@ For parameterless tasks, record one sample and inspect it with `node ~/.agents/s
   node ~/.agents/skills/learn/scripts/browser.mjs learn-<workflow> save-session https://seller.example.com
   ```
   `save-session` filters cookies and `localStorage` to that origin and preserves any existing `refreshRecipe`. If a workflow spans multiple authenticated origins, run `save-session` once per origin.
+  To keep several logins for one site (two accounts), add `--account=<name>` to `save-session` and to `run-step.mjs`: each name gets its own vault, `<origin-slug>@<name>.json`, and no name means the site's default session. Other code can read one with `readVault(origin, { account })`; `listVaultAccounts(origin)` lists the names. `--chrome-profile=<dir or name>` picks which Chrome profile the recording attaches to.
 - **`client-zero-storage` mode:** Never run `save-session` or touch `~/.learn-skill/sessions/`. Mark every human-only pause gate (`login`, `otp`, `legal-choice`, `authorize`) and every step that cannot be undone in the recorded step list, then write the list as `workflow.yaml` (see [workflow-yaml.md](workflow-yaml.md)) before any step code. Record only official keys (`appId`, `secret`, `serviceId`, `oauthCode`) as outputs; never record cookies, sessions or tokens. Title every step in plain Vietnamese and English; step labels end up on screen for end users.
 
 ## Person mode ("watch me")
