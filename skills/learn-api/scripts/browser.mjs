@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Start, stop, or capture domain session state for a workflow's Playwright CLI session.
-// Usage: node browser.mjs <workflow> start [start-url] | stop | save-session <origin> [--profile=personal|client-zero-storage] [--chrome-profile=<dir or name>] [--account=<name>]
+// Usage: node browser.mjs <workflow> start [start-url] | stop | save-session <origin> [--chrome-profile=<dir or name>] [--account=<name>]
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -10,36 +10,15 @@ import { profileSlug, resolveChromeProfile } from './chrome-profiles.mjs';
 
 const { values, positionals } = parseArgs({
   options: {
-    profile: { type: 'string', default: 'personal' },
     'chrome-profile': { type: 'string' },
     account: { type: 'string' },
   },
   allowPositionals: true,
 });
 
-if (values.profile !== 'personal' && values.profile !== 'client-zero-storage') {
-  console.error(JSON.stringify({
-    ok: false,
-    status: 'INVALID_PROFILE',
-    code: 'INVALID_PROFILE',
-    message: `Invalid profile "${values.profile}". Expected "personal" or "client-zero-storage".`,
-  }));
-  process.exit(2);
-}
-
 const [workflow, action, target] = positionals;
 if (!workflow || !['start', 'stop', 'save-session'].includes(action)) {
-  console.error('usage: node browser.mjs <workflow> start [start-url] | stop | save-session <origin> [--profile=personal|client-zero-storage]');
-  process.exit(2);
-}
-
-if (action === 'save-session' && values.profile === 'client-zero-storage') {
-  console.error(JSON.stringify({
-    ok: false,
-    status: 'PROFILE_FORBIDDEN',
-    code: 'PROFILE_FORBIDDEN',
-    message: 'Session capture is forbidden under client-zero-storage profile',
-  }));
+  console.error('usage: node browser.mjs <workflow> start [start-url] | stop | save-session <origin>');
   process.exit(2);
 }
 
@@ -117,7 +96,7 @@ if (action === 'save-session') {
       origin: targetOrigin,
       storageState: filteredState,
       lastVerifiedAt: new Date().toISOString(),
-    }), { profile: values.profile, learnSkillHome: learnHome, account: values.account });
+    }), { learnSkillHome: learnHome, account: values.account });
     chmodSync(path, 0o600);
     console.log(JSON.stringify({ ok: true, origin: targetOrigin, vaultPath: path, ...(values.account ? { account: values.account } : {}) }));
   } finally {

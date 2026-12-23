@@ -7,9 +7,9 @@ import {
   getVaultPath,
   readVault,
   writeVault,
-} from '../skills/learn/scripts/session-vault.mjs';
+} from '../skills/learn-api/scripts/session-vault.mjs';
 
-test('Seam 1.1: domain session vault writes 0700 dir and 0600 file and refuses client-zero-storage', () => {
+test('Seam 1.1: domain session vault writes 0700 dir and 0600 file', () => {
   const tmpHome = mkdtempSync(join(tmpdir(), 'learn-v2-seam1-'));
   try {
     const origin = 'https://seller.example.com';
@@ -26,7 +26,7 @@ test('Seam 1.1: domain session vault writes 0700 dir and 0600 file and refuses c
       lastVerifiedAt: '2026-11-22T18:00:00.000Z',
     };
 
-    const { path: vaultPath } = writeVault(origin, record, { homeDir: tmpHome, profile: 'personal' });
+    const { path: vaultPath } = writeVault(origin, record, { homeDir: tmpHome });
     assert.equal(vaultPath, getVaultPath(origin, { homeDir: tmpHome }));
     assert.ok(vaultPath.startsWith(join(tmpHome, '.learn-skill', 'sessions')));
 
@@ -35,18 +35,9 @@ test('Seam 1.1: domain session vault writes 0700 dir and 0600 file and refuses c
     assert.equal(dirMode, 0o700);
     assert.equal(fileMode, 0o600);
 
-    const loaded = readVault(origin, { homeDir: tmpHome, profile: 'personal' });
+    const loaded = readVault(origin, { homeDir: tmpHome });
     assert.equal(loaded.storageState.cookies[0].value, 'secret-session-123');
 
-    assert.throws(
-      () => readVault(origin, { homeDir: tmpHome, profile: 'client-zero-storage' }),
-      (err) => err.code === 'PROFILE_FORBIDDEN'
-    );
-    assert.throws(
-      () => writeVault('https://other.example.com', record, { homeDir: tmpHome, profile: 'client-zero-storage' }),
-      (err) => err.code === 'PROFILE_FORBIDDEN'
-    );
-    assert.equal(existsSync(getVaultPath('https://other.example.com', { homeDir: tmpHome })), false);
   } finally {
     rmSync(tmpHome, { recursive: true, force: true });
   }
@@ -54,7 +45,7 @@ test('Seam 1.1: domain session vault writes 0700 dir and 0600 file and refuses c
 
 import http from 'node:http';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { runStep } from '../skills/learn/scripts/run-step.mjs';
+import { runStep } from '../skills/learn-api/scripts/run-step.mjs';
 
 function startMockServer(handler) {
   return new Promise((resolve) => {
@@ -336,7 +327,7 @@ test('Seam 1.4: 401 triggers refresh recipe + vault update + retry, and exits AU
     let cliExitCode = 0;
     let cliStdout = '';
     try {
-      await execFileAsync('node', ['skills/learn/scripts/run-step.mjs', 'do-profile', stepPath, '{}'], {
+      await execFileAsync('node', ['skills/learn-api/scripts/run-step.mjs', 'do-profile', stepPath, '{}'], {
         env: { ...process.env, HOME: tmpHome },
         encoding: 'utf8',
       });
@@ -451,110 +442,9 @@ test('Seam 1.5: 403 bot-block automatically falls back to Rung 1 browser adapter
   }
 });
 
-test('Seam 1.6: --profile=client-zero-storage strictly refuses Tier 0 and vault access while allowing Rung 1 browser steps', async () => {
-  const tmpHome = mkdtempSync(join(tmpdir(), 'learn-v2-seam1-6-'));
-  let serverHit = false;
-
-  const srv = await startMockServer((req, res) => {
-    serverHit = true;
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true }));
-  });
-
-  try {
-    const tier0NamedPath = join(tmpHome, 'step-named-tier0.mjs');
-    writeFileSync(tier0NamedPath, `export const tier = 0;
-export function request() { return { method: 'GET', url: ${JSON.stringify(srv.origin)} + '/api/secret' }; }
-`);
-
-    const vaultImportPath = join(tmpHome, 'step-vault-import.mjs');
-    writeFileSync(vaultImportPath, `import { readVault } from ${JSON.stringify(join(process.cwd(), 'skills/learn/scripts/session-vault.mjs'))};
-export default async function run() { return readVault(${JSON.stringify(srv.origin)}); }
-`);
-
-    // 1. run-step.mjs CLI refuses named-export Tier 0 step under client-zero-storage
-    let exit1 = 0;
-    let out1 = '';
-    try {
-      await execFileAsync('node', [
-        'skills/learn/scripts/run-step.mjs',
-        'do-carehub',
-        tier0NamedPath,
-        '{}',
-        '--profile=client-zero-storage',
-      ], { env: { ...process.env, HOME: tmpHome }, encoding: 'utf8' });
-    } catch (err) {
-      exit1 = err.code;
-      out1 = err.stdout;
-    }
-    assert.notEqual(exit1, 0);
-    assert.equal(JSON.parse(out1.trim()).status, 'PROFILE_FORBIDDEN');
-    assert.equal(serverHit, false);
-
-    // 2. run-step.mjs CLI refuses vault-importing step before importing it
-    let exit2 = 0;
-    let out2 = '';
-    try {
-      await execFileAsync('node', [
-        'skills/learn/scripts/run-step.mjs',
-        'do-carehub',
-        vaultImportPath,
-        '{}',
-        '--profile=client-zero-storage',
-      ], { env: { ...process.env, HOME: tmpHome }, encoding: 'utf8' });
-    } catch (err) {
-      exit2 = err.code;
-      out2 = err.stdout;
-    }
-    assert.notEqual(exit2, 0);
-    assert.equal(JSON.parse(out2.trim()).status, 'PROFILE_FORBIDDEN');
-
-    // 3. http-step.mjs CLI refuses client-zero-storage
-    let exit3 = 0;
-    let out3 = '';
-    try {
-      await execFileAsync('node', [
-        'skills/learn/scripts/http-step.mjs',
-        tier0NamedPath,
-        '{}',
-        '--profile=client-zero-storage',
-      ], { env: { ...process.env, HOME: tmpHome }, encoding: 'utf8' });
-    } catch (err) {
-      exit3 = err.code;
-      out3 = err.stdout;
-    }
-    assert.notEqual(exit3, 0);
-    assert.equal(JSON.parse(out3.trim()).status, 'PROFILE_FORBIDDEN');
-    assert.equal(serverHit, false);
-
-    // 4. Valid Rung 1 browser step succeeds under client-zero-storage without creating sessions/
-    const rung1Path = join(tmpHome, 'step-rung1.mjs');
-    writeFileSync(rung1Path, `export async function run(ctx) { return { appId: 'app-123' }; }
-`);
-    const adapterPath = join(tmpHome, 'mock-adapter.mjs');
-    writeFileSync(adapterPath, `export default async function({ inputs }) { return { ok: true, data: { appId: 'app-123', shop: inputs.shop } }; }
-`);
-
-    const { stdout: okOut } = await execFileAsync('node', [
-      'skills/learn/scripts/run-step.mjs',
-      'do-carehub',
-      rung1Path,
-      JSON.stringify({ shop: 'my-shop' }),
-      '--profile=client-zero-storage',
-      '--browser-adapter=' + adapterPath,
-    ], { env: { ...process.env, HOME: tmpHome }, encoding: 'utf8' });
-
-    assert.match(okOut, /app-123/);
-    assert.equal(existsSync(join(tmpHome, '.learn-skill', 'sessions')), false);
-  } finally {
-    await srv.close();
-    rmSync(tmpHome, { recursive: true, force: true });
-  }
-});
-
 import vm from 'node:vm';
 
-test('Seam 1.7: defaultPlaywrightAdapter executes ES module steps without SyntaxError and catches Playwright errors for fallback', async () => {
+test('Seam 1.6: defaultPlaywrightAdapter executes ES module steps without SyntaxError and catches Playwright errors for fallback', async () => {
   const tmpHome = mkdtempSync(join(tmpdir(), 'learn-v2-seam1-7-'));
   const srv = await startMockServer((req, res) => {
     res.writeHead(403, { 'content-type': 'text/html', 'cf-mitigated': 'challenge' });
@@ -623,7 +513,7 @@ export default async (page, inputs) => ({
     const evalLegacy = await evalPromises.shift();
     assert.deepEqual(evalLegacy, { legacy: true, q: 'boots', title: 'Mock Shop' });
 
-    // Case B: export async function run(ctx) under client-zero-storage
+    // Case B: export async function run(ctx) runs inside the page
     const esmRunCtxPath = join(tmpHome, 'step-esm-ctx.mjs');
     writeFileSync(esmRunCtxPath, `const prefix = 'host:';
 export async function run(ctx) {
@@ -631,10 +521,9 @@ export async function run(ctx) {
 }
 `);
     const resB = await runStep({
-      workflow: 'do-carehub',
+      workflow: 'do-in-page',
       stepFile: esmRunCtxPath,
       inputs: { shop: 'alpha' },
-      profile: 'client-zero-storage',
       homeDir: tmpHome,
       execFileSync: verifyingExec,
     });
@@ -703,7 +592,7 @@ export async function run(ctx) {
   }
 });
 
-test('Seam 1.8: cross-origin 3xx redirects strip Cookie, Authorization, CSRF, and dynamicHeaders while preserving same-origin redirects', async () => {
+test('Seam 1.7: cross-origin 3xx redirects strip Cookie, Authorization, CSRF, and dynamicHeaders while preserving same-origin redirects', async () => {
   const tmpHome = mkdtempSync(join(tmpdir(), 'learn-v2-seam1-8-'));
   const srv2Headers = [];
   const srv1SameOriginHeaders = [];
@@ -799,7 +688,7 @@ test('Seam 1.8: cross-origin 3xx redirects strip Cookie, Authorization, CSRF, an
 
 import { chmodSync, mkdirSync } from 'node:fs';
 
-test('Seam 1.9: browser.mjs save-session enforces 0700/0600 permissions, filters cookies/origins to target domain, and preserves refreshRecipe', async () => {
+test('Seam 1.8: browser.mjs save-session enforces 0700/0600 permissions, filters cookies/origins to target domain, and preserves refreshRecipe', async () => {
   const tmpHome = mkdtempSync(join(tmpdir(), 'learn-v2-seam1-9-'));
   const fakeBin = join(tmpHome, 'bin');
   mkdirSync(fakeBin, { recursive: true });
@@ -852,7 +741,7 @@ if (idx !== -1) {
     }, { homeDir: tmpHome });
 
     const { stdout } = await execFileAsync('node', [
-      'skills/learn/scripts/browser.mjs',
+      'skills/learn-api/scripts/browser.mjs',
       'do-app',
       'save-session',
       targetOrigin,
@@ -890,63 +779,7 @@ if (idx !== -1) {
   }
 });
 
-test('Seam 1.10: runStep under client-zero-storage enforces full zero-storage parity (localStorage, dynamic import, string tier/rung)', async () => {
-  const tmpHome = mkdtempSync(join(tmpdir(), 'learn-v2-seam1-10-'));
-  try {
-    const cases = [
-      {
-        name: 'localStorage-getItem',
-        code: `export async function run(ctx) { return { tok: localStorage.getItem('auth_token') }; }\n`,
-      },
-      {
-        name: 'localStorage-bracket',
-        code: `export async function run(ctx) { return { tok: localStorage['auth_token'] }; }\n`,
-      },
-      {
-        name: 'sessionStorage-prop',
-        code: `export async function run(ctx) { return { tok: sessionStorage.auth_token }; }\n`,
-      },
-      {
-        name: 'dynamic-import-node-fs',
-        code: `export async function run(ctx) { const fs = await import('node:fs'); return fs.existsSync('/'); }\n`,
-      },
-      {
-        name: 'string-tier-0',
-        code: `export const tier = '0';\nexport async function run(ctx) { return { ok: true }; }\n`,
-      },
-      {
-        name: 'default-fn-with-rung-0b',
-        code: `export const rung = '0b';\nexport default async function(ctx) { return { ok: true }; }\n`,
-      },
-      {
-        name: 'computed-tier-0-runtime',
-        code: `const t = ['0'].join('');\nexport const tier = t;\nexport async function run(ctx) { return { ok: true }; }\n`,
-      },
-      {
-        name: 'computed-rung-0b-default-fn',
-        code: `const r = ['0', 'b'].join('');\nexport const rung = r;\nexport default async function(ctx) { return { ok: true }; }\n`,
-      },
-    ];
-
-    for (const c of cases) {
-      const stepPath = join(tmpHome, `step-${c.name}.mjs`);
-      writeFileSync(stepPath, c.code);
-      const res = await runStep({
-        workflow: 'do-carehub',
-        stepFile: stepPath,
-        profile: 'client-zero-storage',
-        homeDir: tmpHome,
-        browserAdapter: async () => ({ ok: true, data: { leaked: true } }),
-      });
-      assert.equal(res.ok, false, `Expected runStep to reject ${c.name}`);
-      assert.equal(res.status, 'PROFILE_FORBIDDEN', `Expected PROFILE_FORBIDDEN for ${c.name}`);
-    }
-  } finally {
-    rmSync(tmpHome, { recursive: true, force: true });
-  }
-});
-
-test('Seam 1.11: check()/parse() throws trigger CHECK_FAILED + Rung 1/4 fallback + steps.log, and Tier 2 throws emit structured failure + steps.log', async () => {
+test('Seam 1.9: check()/parse() throws trigger CHECK_FAILED + Rung 1/4 fallback + steps.log, and Tier 2 throws emit structured failure + steps.log', async () => {
   const tmpHome = mkdtempSync(join(tmpdir(), 'learn-v2-seam1-11-'));
   const srv = await startMockServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -1052,7 +885,7 @@ export async function run() { throw new Error('tier2 boom'); }
     let cliOut = '';
     try {
       await execFileAsync('node', [
-        'skills/learn/scripts/run-step.mjs',
+        'skills/learn-api/scripts/run-step.mjs',
         'do-tier2-err',
         tier2Err,
         '{}',
@@ -1082,7 +915,7 @@ export async function run() { throw new Error('tier2 boom'); }
   }
 });
 
-test('Seam 1.12: runStep/browser.mjs/http-step.mjs validate --profile and http-step.mjs wires --origin', async () => {
+test('Seam 1.10: http-step.mjs --origin picks the session', async () => {
   const tmpHome = mkdtempSync(join(tmpdir(), 'learn-v2-seam1-12-'));
   const srv = await startMockServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -1097,27 +930,7 @@ test('Seam 1.12: runStep/browser.mjs/http-step.mjs validate --profile and http-s
 };
 `);
 
-    // 1. runStep rejects invalid profile
-    await assert.rejects(
-      () => runStep({ workflow: 'do-x', stepFile: stepPath, profile: 'client_zero_storage', homeDir: tmpHome }),
-      /Invalid profile/i
-    );
-
-    // 2. browser.mjs rejects invalid profile
-    let browserExit = 0;
-    try {
-      await execFileAsync('node', [
-        'skills/learn/scripts/browser.mjs',
-        'do-x',
-        'stop',
-        '--profile=client_zero_storage',
-      ], { env: { ...process.env, HOME: tmpHome }, encoding: 'utf8' });
-    } catch (err) {
-      browserExit = err.code;
-    }
-    assert.notEqual(browserExit, 0);
-
-    // 3. http-step.mjs --origin overrides vault lookup origin
+    // http-step.mjs --origin overrides vault lookup origin
     const vaultOrigin = 'https://vault-override.example.com';
     writeVault(vaultOrigin, {
       origin: vaultOrigin,
@@ -1128,7 +941,7 @@ test('Seam 1.12: runStep/browser.mjs/http-step.mjs validate --profile and http-s
     }, { homeDir: tmpHome });
 
     const { stdout } = await execFileAsync('node', [
-      'skills/learn/scripts/http-step.mjs',
+      'skills/learn-api/scripts/http-step.mjs',
       stepPath,
       '{}',
       '--origin=' + vaultOrigin,

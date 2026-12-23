@@ -2,20 +2,6 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, wr
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-export class ProfileForbiddenError extends Error {
-  constructor(message = 'Session vault access is forbidden under client-zero-storage profile') {
-    super(message);
-    this.name = 'ProfileForbiddenError';
-    this.code = 'PROFILE_FORBIDDEN';
-  }
-}
-
-export function assertVaultAllowed(opts = {}) {
-  if (opts.profile === 'client-zero-storage') {
-    throw new ProfileForbiddenError();
-  }
-}
-
 export function getLearnSkillHome(opts = {}) {
   if (opts.learnSkillHome) return opts.learnSkillHome;
   if (process.env.LEARN_SKILL_HOME) return process.env.LEARN_SKILL_HOME;
@@ -58,7 +44,6 @@ export function getVaultPath(originOrUrl, opts = {}) {
 
 // Names of the accounts saved for a site (the default session is not listed).
 export function listVaultAccounts(originOrUrl, opts = {}) {
-  assertVaultAllowed(opts);
   const dir = getSessionsDir(opts);
   if (!existsSync(dir)) return [];
   const prefix = `${getOriginSlug(originOrUrl)}@`;
@@ -69,14 +54,12 @@ export function listVaultAccounts(originOrUrl, opts = {}) {
 }
 
 export function readVault(originOrUrl, opts = {}) {
-  assertVaultAllowed(opts);
   const filePath = getVaultPath(originOrUrl, opts);
   if (!existsSync(filePath)) return null;
   return JSON.parse(readFileSync(filePath, 'utf8'));
 }
 
 export function writeVault(originOrUrl, record, opts = {}) {
-  assertVaultAllowed(opts);
   const learnHome = getLearnSkillHome(opts);
   const sessionsDir = getSessionsDir(opts);
   mkdirSync(learnHome, { recursive: true, mode: 0o700 });
@@ -104,7 +87,6 @@ export function writeVault(originOrUrl, record, opts = {}) {
 }
 
 export function updateVault(originOrUrl, updater, opts = {}) {
-  assertVaultAllowed(opts);
   const origin = normalizeOrigin(originOrUrl);
   const current = readVault(origin, opts) ?? {
     origin,
@@ -116,7 +98,6 @@ export function updateVault(originOrUrl, updater, opts = {}) {
 }
 
 export function deleteVault(originOrUrl, opts = {}) {
-  assertVaultAllowed(opts);
   const filePath = getVaultPath(originOrUrl, opts);
   if (existsSync(filePath)) rmSync(filePath);
 }

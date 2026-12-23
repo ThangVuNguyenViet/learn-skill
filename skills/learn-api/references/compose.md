@@ -2,6 +2,8 @@
 
 A composed workflow `do-c` reuses existing workflows `do-a` and `do-b` by calling their `scripts/step-*.mjs` files directly in place from `do-c/SKILL.md`.
 
+A workflow with no `scripts/` folder was saved by `learn` and has only plain-word steps. Name it in `do-c/SKILL.md` and follow its steps in the browser, or make a fast version of it first.
+
 ## Building `do-c`
 
 1. Read `do-a/SKILL.md` and `do-b/SKILL.md`. Their Parameters and Returns define the joins: `do-c` passes `do-a`'s outputs into `do-b`'s inputs.
