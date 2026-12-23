@@ -127,7 +127,7 @@ test('Seam 2.1: trace-summary filters static/analytics noise and redacts headers
       },
     ]);
 
-    const { stdout } = await execFileAsync('node', ['skills/learn/scripts/trace-summary.mjs', traceDir], {
+    const { stdout } = await execFileAsync('node', ['skills/learn-api/scripts/trace-summary.mjs', traceDir], {
       encoding: 'utf8',
     });
 
@@ -284,7 +284,7 @@ test('Seam 2.2: diff-samples redacts secrets, filters noise, and detects changin
       },
     ]);
 
-    const { stdout } = await execFileAsync('node', ['skills/learn/scripts/diff-samples.mjs', dir1, dir2], {
+    const { stdout } = await execFileAsync('node', ['skills/learn-api/scripts/diff-samples.mjs', dir1, dir2], {
       encoding: 'utf8',
     });
 

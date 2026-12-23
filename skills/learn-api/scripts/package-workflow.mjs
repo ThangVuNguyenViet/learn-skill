@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 import {
-  cpSync,
+  existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -11,7 +10,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -88,7 +87,7 @@ function buildParallelProseMd(spec, skillName) {
     if (r === '3') {
       return `  call ${step.id} # inline judgment`;
     }
-    return `  call ${step.id} # node ~/.agents/skills/learn/scripts/run-step.mjs ${skillName} ~/.agents/skills/${skillName}/scripts/step-${step.id}.mjs`;
+    return `  call ${step.id} # node ~/.agents/skills/learn-api/scripts/run-step.mjs ${skillName} ~/.agents/skills/${skillName}/scripts/step-${step.id}.mjs`;
   }).join('\n');
 
   return `---
@@ -115,7 +114,7 @@ ${branchLines}
 `;
 }
 
-function buildPersonalSkillMd(spec, skillName) {
+function buildSkillMd(spec, skillName) {
   const params = spec.parameters || [];
   const returns = spec.returns || [];
   const steps = spec.steps || [];
@@ -147,7 +146,7 @@ function buildPersonalSkillMd(spec, skillName) {
       lines.push(`- Inline judgment: ${step.prompt || step.description || 'Evaluate the previous step output.'}`);
     } else {
       const scriptRel = `scripts/step-${step.id}.mjs`;
-      lines.push(`- Run \`node ~/.agents/skills/learn/scripts/run-step.mjs ${skillName} ~/.agents/skills/${skillName}/${scriptRel} '<inputs-json>'\`.`);
+      lines.push(`- Run \`node ~/.agents/skills/learn-api/scripts/run-step.mjs ${skillName} ~/.agents/skills/${skillName}/${scriptRel} '<inputs-json>'\`.`);
       if (step.fallbackCode) {
         lines.push(`- Automatic Rung 1 fallback: \`scripts/step-${step.id}.browser.mjs\`.`);
       }
@@ -164,13 +163,13 @@ function buildPersonalSkillMd(spec, skillName) {
 
   let browserSection = '';
   if (hasDirectBrowserSteps) {
-    browserSection = `\n## Browser session\n\n- Start before browser steps: \`node ~/.agents/skills/learn/scripts/browser.mjs ${skillName} start${originArg}\`\n- Stop when finished: \`node ~/.agents/skills/learn/scripts/browser.mjs ${skillName} stop\`\n`;
+    browserSection = `\n## Browser session\n\n- Start before browser steps: \`node ~/.agents/skills/learn-api/scripts/browser.mjs ${skillName} start${originArg}\`\n- Stop when finished: \`node ~/.agents/skills/learn-api/scripts/browser.mjs ${skillName} stop\`\n`;
   } else if (hasBrowserFallbacks) {
-    browserSection = `\n## Browser fallback\n\n- Tier 0 steps run without Chrome. If a step falls back to Rung 1/4 and needs an open browser session, run \`node ~/.agents/skills/learn/scripts/browser.mjs ${skillName} start${originArg}\`, re-run the step, and run \`node ~/.agents/skills/learn/scripts/browser.mjs ${skillName} stop\` when finished.\n`;
+    browserSection = `\n## Browser fallback\n\n- Tier 0 steps run without Chrome. If a step falls back to Rung 1/4 and needs an open browser session, run \`node ~/.agents/skills/learn-api/scripts/browser.mjs ${skillName} start${originArg}\`, re-run the step, and run \`node ~/.agents/skills/learn-api/scripts/browser.mjs ${skillName} stop\` when finished.\n`;
   }
 
   const authRecoveryLine = hasTier0Steps
-    ? `\n- If a step exits with \`AUTH_REQUIRED\`: run \`node ~/.agents/skills/learn/scripts/browser.mjs ${skillName} start ${originPlaceholder}\`, ask the person to sign in inside Chrome, run \`node ~/.agents/skills/learn/scripts/browser.mjs ${skillName} save-session ${originPlaceholder}\`, run \`node ~/.agents/skills/learn/scripts/browser.mjs ${skillName} stop\`, and retry the step.`
+    ? `\n- If a step exits with \`AUTH_REQUIRED\`: run \`node ~/.agents/skills/learn-api/scripts/browser.mjs ${skillName} start ${originPlaceholder}\`, ask the person to sign in inside Chrome, run \`node ~/.agents/skills/learn-api/scripts/browser.mjs ${skillName} save-session ${originPlaceholder}\`, run \`node ~/.agents/skills/learn-api/scripts/browser.mjs ${skillName} stop\`, and retry the step.`
     : '';
 
   return `---
@@ -201,94 +200,28 @@ ${stepSections}
 ## Run state & retro
 
 - Run outputs and logs live under \`~/.learn-skill/runs/${skillName}/\` (\`out/\` and \`steps.log\`).${authRecoveryLine}
-- After the run finishes, follow \`~/.agents/skills/learn/references/retro.md\` § After a run.
+- After the run finishes, follow \`~/.agents/skills/learn-api/references/retro.md\` § After a run.
 `;
 }
 
-async function packageZeroStorageBundle(spec, slug, opts = {}) {
-  const homeDir = resolveHome(opts);
-  const outDir = opts.outDir
-    ? resolve(opts.outDir)
-    : join(homeDir, '.learn-skill', 'bundles', slug);
-
-  const stagingDir = mkdtempSync(join(tmpdir(), 'learn-v2-bundle-stage-'));
-  try {
-    const steps = spec.steps || [];
-    const pauseGates = [];
-    const manifestSteps = [];
-
-    for (const step of steps) {
-      const fileName = `step-${step.id}.mjs`;
-      if (step.pauseGate && !pauseGates.includes(step.pauseGate)) {
-        pauseGates.push(step.pauseGate);
-      }
-      manifestSteps.push({
-        id: step.id,
-        file: fileName,
-        rung: step.rung ?? 1,
-        title: step.title || step.id,
-        pauseGate: step.pauseGate || null,
-        inputs: step.inputs || [],
-        outputs: step.outputs || [],
-        driftFallback: step.driftFallback || spec.driftFallback || { endpoint: 'connections/guide/stuck', enabled: true },
-      });
-      writeFileSync(join(stagingDir, fileName), step.code || '');
-    }
-
-    const manifest = {
-      name: slug,
-      title: spec.title || slug,
-      profile: 'client-zero-storage',
-      version: spec.version || '1.0.0',
-      platform: spec.platform || null,
-      pauseGates,
-      outputs: spec.outputs || [],
-      driftFallback: spec.driftFallback || { endpoint: 'connections/guide/stuck', enabled: true },
-      steps: manifestSteps,
-    };
-    writeFileSync(join(stagingDir, 'workflow.json'), JSON.stringify(manifest, null, 2) + '\n');
-
-    const { validateZeroStorageBundle } = await import('./validate-zero-storage.mjs');
-    const report = validateZeroStorageBundle(stagingDir);
-    if (!report.ok) {
-      const err = new Error('Zero-storage validation failed: ' + report.violations.map((v) => v.message).join('; '));
-      err.violations = report.violations;
-      throw err;
-    }
-
-    rmSync(outDir, { recursive: true, force: true });
-    mkdirSync(dirname(outDir), { recursive: true });
-    cpSync(stagingDir, outDir, { recursive: true });
-
-    return {
-      ok: true,
-      profile: 'client-zero-storage',
-      bundleName: slug,
-      bundleDir: outDir,
-      manifestPath: join(outDir, 'workflow.json'),
-      files: [join(outDir, 'workflow.json'), ...manifestSteps.map((s) => join(outDir, s.file))],
-    };
-  } finally {
-    rmSync(stagingDir, { recursive: true, force: true });
-  }
-}
-
 export async function packageWorkflow(spec, opts = {}) {
-  const profile = opts.profile ?? spec.profile ?? 'personal';
-  if (profile !== 'personal' && profile !== 'client-zero-storage') {
-    throw new Error(`Invalid profile "${profile}". Expected "personal" or "client-zero-storage".`);
-  }
   const slug = normalizeWorkflowSlug(spec.name);
   const skillName = `do-${slug}`;
   const homeDir = resolveHome(opts);
 
-  if (profile === 'client-zero-storage') {
-    return packageZeroStorageBundle(spec, slug, opts);
-  }
-
   const canonicalDir = opts.outDir
     ? resolve(opts.outDir)
     : join(homeDir, '.agents', 'skills', skillName);
+  const claudeLink = join(homeDir, '.claude', 'skills', skillName);
+  const piLink = join(homeDir, '.pi', 'agent', 'skills', skillName);
+  if (!opts.replace) {
+    const taken = [canonicalDir, ...(opts.skipSymlinks ? [] : [claudeLink, piLink])].find((p) => existsSync(p));
+    if (taken) {
+      const err = new Error(`${skillName} already exists at ${taken}. Ask the person, then pass --replace or pick another name.`);
+      err.code = 'NAME_TAKEN';
+      throw err;
+    }
+  }
   const scriptsDir = join(canonicalDir, 'scripts');
   mkdirSync(scriptsDir, { recursive: true });
 
@@ -312,7 +245,7 @@ export async function packageWorkflow(spec, opts = {}) {
   }
 
   const skillMdPath = join(canonicalDir, 'SKILL.md');
-  writeFileSync(skillMdPath, buildPersonalSkillMd(spec, skillName));
+  writeFileSync(skillMdPath, buildSkillMd(spec, skillName));
   writtenFiles.push(skillMdPath);
 
   if (spec.hasParallel) {
@@ -323,8 +256,6 @@ export async function packageWorkflow(spec, opts = {}) {
 
   const symlinks = [];
   if (!opts.skipSymlinks) {
-    const claudeLink = join(homeDir, '.claude', 'skills', skillName);
-    const piLink = join(homeDir, '.pi', 'agent', 'skills', skillName);
     ensureSymlink(canonicalDir, claudeLink);
     ensureSymlink(canonicalDir, piLink);
     symlinks.push(claudeLink, piLink);
@@ -332,7 +263,6 @@ export async function packageWorkflow(spec, opts = {}) {
 
   return {
     ok: true,
-    profile,
     skillName,
     canonicalDir,
     symlinks,
@@ -350,29 +280,16 @@ const isMain = (() => {
 })();
 
 if (isMain) {
-  const { values, positionals } = parseArgs({
+  const { values } = parseArgs({
     options: {
       spec: { type: 'string' },
       'out-dir': { type: 'string' },
-      profile: { type: 'string' },
+      replace: { type: 'boolean', default: false },
     },
-    allowPositionals: true,
   });
 
-  if (positionals[0] === 'validate') {
-    const targetDir = positionals[1];
-    if (!targetDir) {
-      console.error('usage: node package-workflow.mjs validate <bundle-dir>');
-      process.exit(2);
-    }
-    const { validateZeroStorageBundle } = await import('./validate-zero-storage.mjs');
-    const report = validateZeroStorageBundle(targetDir);
-    console.log(JSON.stringify(report, null, 2));
-    process.exit(report.ok ? 0 : 1);
-  }
-
   if (!values.spec) {
-    console.error('usage: node package-workflow.mjs --spec <spec.json> [--out-dir <dir>] [--profile <profile>]');
+    console.error('usage: node package-workflow.mjs --spec <spec.json> [--out-dir <dir>] [--replace]');
     process.exit(2);
   }
 
@@ -383,12 +300,12 @@ if (isMain) {
   try {
     const result = await packageWorkflow(spec, {
       outDir: values['out-dir'],
-      profile: values.profile,
+      replace: values.replace,
     });
     console.log(JSON.stringify(result, null, 2));
     process.exit(0);
   } catch (err) {
-    console.log(JSON.stringify({ ok: false, error: err.message, violations: err.violations }));
+    console.log(JSON.stringify({ ok: false, ...(err.code ? { code: err.code } : {}), error: err.message }));
     process.exit(1);
   }
 }

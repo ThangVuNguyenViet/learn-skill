@@ -3,14 +3,14 @@ import { mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { getVaultPath, listVaultAccounts, readVault, writeVault } from '../skills/learn/scripts/session-vault.mjs';
+import { getVaultPath, listVaultAccounts, readVault, writeVault } from '../skills/learn-api/scripts/session-vault.mjs';
 
 const origin = 'https://x.com';
 const state = (value) => ({ storageState: { cookies: [{ name: 'auth_token', value, domain: '.x.com', path: '/' }], origins: [] } });
 
 test('named accounts keep separate sessions for the same site', () => {
   const learnSkillHome = mkdtempSync(join(tmpdir(), 'learn-'));
-  const opts = { learnSkillHome, profile: 'personal' };
+  const opts = { learnSkillHome };
   writeVault(origin, state('default'), opts);
   const a = writeVault(origin, state('alpha'), { ...opts, account: 'alpha' });
   writeVault(origin, state('beta'), { ...opts, account: 'Beta' });

@@ -6,7 +6,6 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { validateZeroStorageSource } from './validate-zero-storage.mjs';
 
 function resolveLearnSkillHome(opts = {}) {
   if (opts.learnSkillHome) return opts.learnSkillHome;
@@ -31,7 +30,7 @@ function resolveFallbackFile(absStepFile, explicitPath, stepProp, suffixes) {
   return null;
 }
 
-export function buildPlaywrightRunCode(rawSource, inputs = {}, { profile = 'personal' } = {}) {
+export function buildPlaywrightRunCode(rawSource, inputs = {}) {
   const trimmed = rawSource.trim();
   const hasExport = /^\s*export\b/m.test(trimmed);
   if (!hasExport) {
@@ -73,8 +72,7 @@ export function buildPlaywrightRunCode(rawSource, inputs = {}, { profile = 'pers
   const usesPageInSource = /\bpage\s*\./.test(trimmed) || /\bctx\.page\b/.test(trimmed);
 
   const runInPageContext =
-    profile === 'client-zero-storage' ||
-    (!hasDefaultExport && Boolean(runSigMatch) && !takesPageParam && !usesPageInSource);
+    !hasDefaultExport && Boolean(runSigMatch) && !takesPageParam && !usesPageInSource;
 
   const serializedInputs = JSON.stringify(inputs);
   const resolveTarget = `
@@ -114,11 +112,10 @@ export function defaultPlaywrightAdapter({
   stepFile,
   inputs = {},
   runDir,
-  profile = 'personal',
   execFileSync: execFn = execFileSync,
 }) {
   const rawSource = readFileSync(stepFile, 'utf8');
-  const code = buildPlaywrightRunCode(rawSource, inputs, { profile });
+  const code = buildPlaywrightRunCode(rawSource, inputs);
   let out;
   try {
     out = execFn(
@@ -173,7 +170,6 @@ export async function runStep(options) {
     workflow,
     stepFile,
     inputs = {},
-    profile = 'personal',
     homeDir,
     learnSkillHome,
     sessionsDir,
@@ -186,26 +182,8 @@ export async function runStep(options) {
   if (!workflow || !stepFile) {
     throw new Error('workflow and stepFile are required');
   }
-  if (profile !== 'personal' && profile !== 'client-zero-storage') {
-    throw new Error(`Invalid profile "${profile}". Expected "personal" or "client-zero-storage".`);
-  }
 
   const absStepFile = resolve(stepFile);
-  const rawSource = readFileSync(absStepFile, 'utf8');
-
-  // Zero-storage guarantee: never import http-step.mjs or session-vault.mjs under client-zero-storage.
-  if (profile === 'client-zero-storage') {
-    const sourceReport = validateZeroStorageSource(rawSource, basename(absStepFile));
-    if (!sourceReport.ok) {
-      return {
-        ok: false,
-        status: 'PROFILE_FORBIDDEN',
-        code: 'PROFILE_FORBIDDEN',
-        message: sourceReport.violations.map((v) => v.message).join('; '),
-        violations: sourceReport.violations,
-      };
-    }
-  }
 
   const learnHome = resolveLearnSkillHome({ homeDir, learnSkillHome });
   const runDir = join(learnHome, 'runs', workflow);
@@ -213,16 +191,6 @@ export async function runStep(options) {
 
   const stepDef = await loadStepModule(absStepFile);
   const isTier0 = ['0', '0a', '0b'].includes(String(stepDef.tier ?? stepDef.rung ?? ''));
-  const hasForbiddenRung = ['0', '0a', '0b'].includes(String(stepDef.rung ?? ''));
-
-  if (profile === 'client-zero-storage' && (isTier0 || hasForbiddenRung)) {
-    return {
-      ok: false,
-      status: 'PROFILE_FORBIDDEN',
-      code: 'PROFILE_FORBIDDEN',
-      message: 'Tier 0 HTTP and session vault access are forbidden under client-zero-storage profile',
-    };
-  }
 
   const started = Date.now();
   const name = stepBaseName(absStepFile);
@@ -232,7 +200,6 @@ export async function runStep(options) {
     const { executeHttpStep } = await import('./http-step.mjs');
     try {
       result = await executeHttpStep(stepDef, inputs, {
-        profile,
         homeDir,
         learnSkillHome: learnHome,
         sessionsDir,
@@ -259,7 +226,6 @@ export async function runStep(options) {
           inputs,
           runDir,
           tier: 1,
-          profile,
           execFileSync: execFn,
         });
         if (r1?.ok) {
@@ -278,7 +244,6 @@ export async function runStep(options) {
             inputs,
             runDir,
             tier: 4,
-            profile,
             execFileSync: execFn,
           });
           if (r4?.ok) {
@@ -317,7 +282,6 @@ export async function runStep(options) {
           inputs,
           runDir,
           tier: 4,
-          profile,
           execFileSync: execFn,
         });
         result = r4?.ok
@@ -347,7 +311,6 @@ export async function runStep(options) {
         inputs,
         runDir,
         tier: stepDef.tier ?? 1,
-        profile,
         execFileSync: execFn,
       });
       result = {
@@ -407,7 +370,6 @@ const isMain = (() => {
 if (isMain) {
   const { values, positionals } = parseArgs({
     options: {
-      profile: { type: 'string', default: 'personal' },
       fallback: { type: 'string' },
       'click-fallback': { type: 'string' },
       'browser-adapter': { type: 'string' },
@@ -418,16 +380,7 @@ if (isMain) {
   if (values.account) process.env.LEARN_SKILL_ACCOUNT = values.account;
   const [workflow, stepFile, inputsJson = '{}'] = positionals;
   if (!workflow || !stepFile) {
-    console.error('usage: node run-step.mjs <workflow> <step.mjs> [inputs-json] [--profile=personal|client-zero-storage]');
-    process.exit(2);
-  }
-  if (values.profile !== 'personal' && values.profile !== 'client-zero-storage') {
-    process.stdout.write(JSON.stringify({
-      ok: false,
-      status: 'INVALID_PROFILE',
-      code: 'INVALID_PROFILE',
-      message: `Invalid profile "${values.profile}". Expected "personal" or "client-zero-storage".`,
-    }) + '\n');
+    console.error('usage: node run-step.mjs <workflow> <step.mjs> [inputs-json]');
     process.exit(2);
   }
   let browserAdapter;
@@ -440,14 +393,13 @@ if (isMain) {
     workflow,
     stepFile,
     inputs,
-    profile: values.profile,
     fallbackFile: values.fallback,
     clickFallbackFile: values['click-fallback'],
     browserAdapter,
   });
   if (!res.ok) {
     process.stdout.write(JSON.stringify(res) + '\n');
-    process.exit(res.status === 'PROFILE_FORBIDDEN' ? 2 : 1);
+    process.exit(1);
   }
   const out = typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null);
   if (out.length <= 4000) process.stdout.write(`Saved to ${res.savedPath}\n${out}\n`);

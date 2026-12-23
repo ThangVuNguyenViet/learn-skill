@@ -5,7 +5,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
   applySetCookies,
-  assertVaultAllowed,
   cookiesForUrl,
   getStorageValue,
   readVault,
@@ -288,12 +287,6 @@ function authRequiredResult(origin, httpStatus, reason) {
 }
 
 export async function executeHttpStep(stepDef, inputs = {}, opts = {}) {
-  const profile = opts.profile ?? 'personal';
-  if (profile !== 'personal' && profile !== 'client-zero-storage') {
-    throw new Error(`Invalid profile "${profile}". Expected "personal" or "client-zero-storage".`);
-  }
-  assertVaultAllowed({ ...opts, profile });
-
   const reqSpec = typeof stepDef.request === 'function'
     ? await stepDef.request(inputs)
     : { ...stepDef.request };
@@ -312,7 +305,6 @@ export async function executeHttpStep(stepDef, inputs = {}, opts = {}) {
 
   const origin = opts.origin || stepDef.origin || new URL(reqSpec.url).origin;
   const vaultOpts = {
-    profile: opts.profile || 'personal',
     homeDir: opts.homeDir,
     learnSkillHome: opts.learnSkillHome,
     sessionsDir: opts.sessionsDir,
@@ -415,39 +407,19 @@ const isMain = (() => {
 if (isMain) {
   const { values, positionals } = parseArgs({
     options: {
-      profile: { type: 'string', default: 'personal' },
       origin: { type: 'string' },
     },
     allowPositionals: true,
   });
   const [stepFile, inputsJson = '{}'] = positionals;
   if (!stepFile) {
-    console.error('usage: node http-step.mjs <step.mjs> [inputs-json] [--profile=personal|client-zero-storage] [--origin=<url>]');
-    process.exit(2);
-  }
-  if (values.profile !== 'personal' && values.profile !== 'client-zero-storage') {
-    process.stdout.write(JSON.stringify({
-      ok: false,
-      status: 'INVALID_PROFILE',
-      code: 'INVALID_PROFILE',
-      message: `Invalid profile "${values.profile}". Expected "personal" or "client-zero-storage".`,
-    }) + '\n');
-    process.exit(2);
-  }
-  if (values.profile === 'client-zero-storage') {
-    process.stdout.write(JSON.stringify({
-      ok: false,
-      status: 'PROFILE_FORBIDDEN',
-      code: 'PROFILE_FORBIDDEN',
-      message: 'Tier 0 HTTP execution is forbidden under client-zero-storage profile',
-    }) + '\n');
+    console.error('usage: node http-step.mjs <step.mjs> [inputs-json] [--origin=<url>]');
     process.exit(2);
   }
   const mod = await import(pathToFileURL(resolve(stepFile)).href);
   const stepDef = mod.default ?? mod;
   const inputs = JSON.parse(inputsJson);
   const result = await executeHttpStep(stepDef, inputs, {
-    profile: values.profile,
     origin: values.origin,
   });
   process.stdout.write(JSON.stringify(result) + '\n');

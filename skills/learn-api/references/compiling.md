@@ -1,8 +1,8 @@
 # Compiling steps
 
-For each recorded step, match the requests it caused using `diff-samples.mjs` (across two sample runs) and `trace-summary.mjs`, then move it to the cheapest rung allowed by the active profile that passes the step's check.
+For each recorded step, match the requests it caused using `diff-samples.mjs` (across two sample runs) and `trace-summary.mjs`, then move it to the cheapest rung that passes the step's check.
 
-## The ladder (`personal` profile)
+## The ladder
 
 | Rung | When it fits | What you write |
 |---|---|---|
@@ -15,31 +15,7 @@ For each recorded step, match the requests it caused using `diff-samples.mjs` (a
 
 Every Rung 0b step keeps a Rung 1 (`.browser.mjs`) and/or Rung 4 (`.click.mjs`) fallback.
 
-## Restricted ladder (`client-zero-storage` profile)
-
-Rung 0a (`api-anything`) and Rung 0b (Tier 0 bare HTTP + session vault) are **disabled** and rejected by `run-step.mjs` and `validate-zero-storage.mjs`.
-
-Compile steps only to pure browser-context ES modules (`step-<id>.mjs` exporting `async function run(ctx)`) using Rung 1 in-tab `fetch` or Rung 4 DOM actions (plus Rung 2/3 transforms):
-
-```js
-export async function run(ctx) {
-  // ctx holds non-secret workflow inputs injected by the extension (e.g. ctx.storeName)
-  const res = await fetch('/api/v2/app/create', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ appName: ctx.storeName }),
-  });
-  if (!res.ok) throw new Error('create failed ' + res.status);
-  const data = await res.json();
-  return { appId: data.partner_id, appSecret: data.partner_key };
-}
-```
-
-- Use only standard DOM/`fetch` APIs and injected non-secret values from `ctx`.
-- Declare the gate (`login`, `otp`, `legal-choice`, `authorize`, or none) and the stuck-help endpoint in `workflow.yaml`; the compiler writes `pauseGate` and `driftFallback` into `workflow.json` ([workflow-yaml.md](workflow-yaml.md)). Mark each step that cannot be undone `irreversible: true`; the compiler refuses it without a gate.
-- Return only official App Key / Secret / OAuth callback fields (`appId`, `appSecret`, `oauthCode`); never read or export `document.cookie`, `chrome.cookies`, `localStorage`, or `sessionStorage`.
-
-## Tier 0 bare HTTP & session recovery (`personal` only)
+## Tier 0 bare HTTP & session recovery
 
 `http-step.mjs` and `session-vault.mjs` execute Rung 0b steps against `~/.learn-skill/sessions/<origin-slug>.json` (`0700` dir, `0600` file):
 
@@ -101,7 +77,7 @@ export default async (page, inputs) => {
 Work from `diff-samples.mjs` and `trace-summary.mjs`, never raw traces:
 
 ```bash
-node ~/.agents/skills/learn/scripts/diff-samples.mjs <sample-1> <sample-2>
+node ~/.agents/skills/learn-api/scripts/diff-samples.mjs <sample-1> <sample-2>
 ```
 
 `diff-samples.mjs` aligns requests across both runs and reports exact changing URL path segments, query parameters, and JSON/form body fields as `candidates[].slots` with all secrets redacted.
@@ -111,7 +87,7 @@ node ~/.agents/skills/learn/scripts/diff-samples.mjs <sample-1> <sample-2>
 Run compiled steps with:
 
 ```bash
-node ~/.agents/skills/learn/scripts/run-step.mjs do-<workflow> ~/.agents/skills/do-<workflow>/scripts/step-<id>.mjs '<inputs-json>' [--profile=personal|client-zero-storage]
+node ~/.agents/skills/learn-api/scripts/run-step.mjs do-<workflow> ~/.agents/skills/do-<workflow>/scripts/step-<id>.mjs '<inputs-json>'
 ```
 
 Put each step's validation inside `check(data, inputs)` (or throw inside the browser step) so `run-step.mjs` logs `CHECK_FAILED`, triggers Rung 1/4 fallback when fallback files exist, and exits non-zero if all fallbacks fail.

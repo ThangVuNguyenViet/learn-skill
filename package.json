@@ -1,9 +1,9 @@
 {
   "name": "learn-skill",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
-  "description": "Dual-profile browser-to-API workflow compiler for Pi and Claude Code",
+  "description": "Teach an agent a browser task once: learn (built-in browser, no setup) and learn-api (direct requests, for speed)",
   "scripts": {
     "test": "node --test test/*.test.mjs"
   },
